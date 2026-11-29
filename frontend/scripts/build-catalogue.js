@@ -47,6 +47,7 @@
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { INFO_PAGES } from '../src/data/pages.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 
@@ -97,8 +98,23 @@ const write = async (path, data) => {
   await writeFile(path, JSON.stringify(data), 'utf8')
 }
 
+/**
+ * The shop's own pages — About, Lifetime Support and the policies — as one file.
+ *
+ * These are not in the API and never change between builds; they are the words
+ * in src/data/pages.js, which the site itself draws. They are baked for one
+ * reader only: api/page.js, which writes them into the HTML for a crawler that
+ * runs no JavaScript. Baking them is what keeps that crawler's copy and the
+ * page a visitor sees the same words, out of one source, with nothing to
+ * remember to update twice.
+ *
+ * It needs no API, so it also runs when the rest of the baking is skipped.
+ */
+const bakePages = () => write(join(OUT, 'pages.json'), INFO_PAGES)
+
 async function main() {
   if (process.env.SKIP_CATALOGUE === '1') {
+    await bakePages()
     console.log('catalogue: skipped (SKIP_CATALOGUE=1); the shop will ask the API live')
     return
   }
@@ -132,11 +148,15 @@ async function main() {
 
   await write(join(OUT, 'index.json'), plants)
   await write(join(OUT, 'settings.json'), settings)
+  await bakePages()
   await Promise.all(
     details.map((plant) => write(join(OUT, 'plants', `${plant.slug}.json`), plant)),
   )
 
-  console.log(`catalogue: baked ${plants.length} plants and the shop's contact details`)
+  console.log(
+    `catalogue: baked ${plants.length} plants, the shop's contact details and ` +
+      `${Object.keys(INFO_PAGES).length} pages`,
+  )
 }
 
 main().catch((error) => {

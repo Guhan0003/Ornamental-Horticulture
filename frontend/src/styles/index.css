@@ -139,27 +139,6 @@ button.status {
   cursor: pointer;
 }
 
-.footer {
-  position: relative;
-  font-size: 0.75rem;
-  color: var(--ink-dim);
-  /* Full strength: faded to 70% this small text is too faint on cream. */
-  /* Clear of the round contact button that floats at the bottom left. */
-  padding-bottom: 4.5rem;
-}
-
-.footer__photos {
-  max-width: 26rem;
-  margin: 0 0 0.6rem;
-  font-size: 0.78rem;
-  line-height: 1.5;
-}
-
-.footer__photos a {
-  color: var(--accent);
-  text-underline-offset: 0.18em;
-}
-
 @keyframes rise {
   from {
     opacity: 0;

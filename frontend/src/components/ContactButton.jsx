@@ -237,6 +237,19 @@ export function Glyph({ name, className }) {
           <circle cx="17.2" cy="6.8" r="0.6" fill="currentColor" stroke="none" />
         </svg>
       )
+    case 'facebook':
+      return (
+        <svg {...common}>
+          <path d="M14.5 21v-8h2.6l.4-3h-3V8.2c0-.9.3-1.5 1.6-1.5H17.6V4c-.3 0-1.3-.1-2.4-.1-2.4 0-4 1.4-4 4.1V10H8.6v3h2.6v8" />
+        </svg>
+      )
+    case 'youtube':
+      return (
+        <svg {...common}>
+          <rect x="2.5" y="5.5" width="19" height="13" rx="4" />
+          <path d="m10.5 9.5 5 2.5-5 2.5Z" />
+        </svg>
+      )
     case 'chat':
       return (
         <svg {...common}>

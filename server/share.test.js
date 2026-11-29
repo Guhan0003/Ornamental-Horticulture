@@ -4,6 +4,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 
 const {
+  INFO_PAGE_SLUGS,
   clip,
   escapeHtml,
   formatPrice,
@@ -170,12 +171,21 @@ test('the sitemap lists the home page and every plant with its last change', () 
   assert.match(xml, /<loc>https:\/\/shop\.example\/<\/loc><lastmod>2026-11-12<\/lastmod>/)
   assert.match(xml, /<loc>https:\/\/shop\.example\/philodendron-birkin<\/loc><lastmod>2026-11-10<\/lastmod>/)
   assert.match(xml, /<loc>https:\/\/shop\.example\/peace-lily<\/loc><lastmod>2026-11-12<\/lastmod>/)
-  assert.equal((xml.match(/<url>/g) || []).length, 3)
+  assert.equal((xml.match(/<url>/g) || []).length, 2 + 1 + INFO_PAGE_SLUGS.length)
 })
 
-test('an empty shop still gives a valid sitemap with just the home page', () => {
+test('the sitemap lists the shop’s own pages too, and dates none of them', () => {
+  const xml = sitemapXml([birkin], SITE)
+
+  for (const slug of INFO_PAGE_SLUGS) {
+    assert.ok(xml.includes(`<url><loc>https://shop.example/${slug}</loc></url>`), slug)
+  }
+})
+
+test('an empty shop still gives a valid sitemap with the home page and the rest', () => {
   const xml = sitemapXml([], SITE)
-  assert.equal((xml.match(/<url>/g) || []).length, 1)
+  assert.equal((xml.match(/<url>/g) || []).length, 1 + INFO_PAGE_SLUGS.length)
+  // Nothing here has a day it was last saved: no plants, and a policy never does.
   assert.ok(!xml.includes('<lastmod>'))
 })
 
@@ -376,4 +386,110 @@ test('the old address redirects from its front door as well as its plant pages',
   assert.ok(sources.includes('/'), 'the old home page does not redirect')
   assert.ok(sources.includes('/:path*'), 'the old inner pages do not redirect')
   for (const rule of redirects) assert.equal(rule.permanent, true)
+})
+
+/* ---------------- the shop's own pages ---------------- */
+
+const { injectPageMeta, pageBodyHtml, pageMeta } = require('./share.js')
+
+const policy = {
+  title: 'Return Policy',
+  lede: 'If a plant arrives damaged, we put it right.',
+  sections: [
+    { paragraphs: ['Tell us within 48 hours of delivery.'] },
+    {
+      heading: 'What is not covered',
+      list: ['A few yellow leaves.', 'Damage after delivery.'],
+      paragraphs: ['Ask us first and we will tell you honestly.'],
+    },
+  ],
+}
+
+test('a page’s tags replace the generic ones and leave it free to be indexed', () => {
+  const page = injectPageMeta(BASE, pageMeta(policy, 'returns', { siteUrl: SITE }))
+
+  assert.equal((page.match(/<title>/g) || []).length, 1)
+  assert.ok(page.includes('<title>Return Policy — StomatalWorld</title>'))
+  assert.equal((page.match(/<meta name="description"/g) || []).length, 1)
+  assert.ok(page.includes(`<link rel="canonical" href="${SITE}/returns" />`))
+  assert.ok(page.includes('<meta property="og:title" content="Return Policy" />'))
+  // Unlike an order, a policy is a page a search should be able to find.
+  assert.ok(!page.includes('noindex'))
+  // It has no photo and is not a product.
+  assert.ok(!page.includes('og:image'))
+  assert.ok(!page.includes('product:price'))
+})
+
+test('the words a crawler gets are the page’s own, in the order the page draws them', () => {
+  const page = injectBody(BASE, pageBodyHtml(policy, SITE))
+
+  assert.ok(!page.includes('<div id="root"></div>'))
+  assert.ok(page.includes('<h1>Return Policy</h1>'))
+  assert.ok(page.includes('Tell us within 48 hours of delivery.'))
+  assert.ok(page.includes('<h2>What is not covered</h2>'))
+  assert.ok(page.includes('<li>A few yellow leaves.</li>'))
+  // InfoPage.jsx draws a section's list before its paragraphs; so does this.
+  assert.ok(page.indexOf('Damage after delivery.') < page.indexOf('Ask us first'))
+  // And the way back to the shop, so a crawler can walk on from a policy.
+  assert.ok(page.includes(`<a href="${SITE}/">StomatalWorld</a>`))
+})
+
+test('a page cannot write its own HTML into the page', () => {
+  const nasty = {
+    title: '<script>alert(1)</script>',
+    lede: 'Quote "this" & <b>that</b>',
+    sections: [{ heading: '<i>x</i>', list: ['<img src=x>'], paragraphs: ['<b>no</b>'] }],
+  }
+  const body = pageBodyHtml(nasty, SITE)
+
+  assert.ok(!body.includes('<script>'))
+  assert.ok(!body.includes('<img'))
+  assert.ok(!body.includes('<b>'))
+  assert.ok(body.includes('&lt;script&gt;'))
+})
+
+test('only crawlers go to the page card, and a person still gets the app', async () => {
+  const { rewrites } = JSON.parse(require('node:fs').readFileSync(`${__dirname}/../vercel.json`, 'utf8'))
+  const forPages = rewrites.filter((rule) => rule.source.startsWith('/:page('))
+  const plant = rewrites.findIndex((rule) => rule.source.startsWith('/:slug'))
+
+  assert.equal(forPages.length, 2, 'a crawler rule and a plain one')
+  const [crawlerRule, plainRule] = forPages
+
+  assert.equal(crawlerRule.destination, '/api/page?page=:page')
+  assert.ok(crawlerRule.has, 'the crawler rule must be the one with the user-agent')
+  // Without this, a policy would be read as a plant and answered with a 404.
+  assert.equal(plainRule.destination, '/index.html')
+  assert.ok(!plainRule.has)
+  assert.ok(rewrites.indexOf(crawlerRule) < rewrites.indexOf(plainRule))
+  assert.ok(rewrites.indexOf(plainRule) < plant)
+
+  // Every page the site has, and nothing else, is named in both rules.
+  for (const rule of forPages) {
+    const named = rule.source.slice('/:page('.length, -1).split('|')
+    assert.deepEqual(named.sort(), [...INFO_PAGE_SLUGS].sort())
+  }
+})
+
+test('the pages named here are the pages the shop actually has', async () => {
+  const { INFO_PAGES } = await import('../frontend/src/data/pages.js')
+  const { FOOTER_LINKS } = await import('../frontend/src/data/pages.js')
+
+  // The one source of the words, the list this file walks, and the footer's
+  // links are three places the same six addresses are written down.
+  assert.deepEqual(Object.keys(INFO_PAGES).sort(), [...INFO_PAGE_SLUGS].sort())
+  assert.deepEqual(
+    FOOTER_LINKS.map((link) => link.to.slice(1)).sort(),
+    [...INFO_PAGE_SLUGS].sort(),
+  )
+
+  // And every one of them has to be refused as a plant's address, or the plant
+  // with that slug would be unreachable behind its page.
+  const reserved = require('node:fs').readFileSync(
+    `${__dirname}/../backend/app/schemas/common.py`,
+    'utf8',
+  )
+  for (const slug of INFO_PAGE_SLUGS) {
+    assert.ok(reserved.includes(`"${slug}"`), `${slug} is not a reserved slug`)
+  }
 })

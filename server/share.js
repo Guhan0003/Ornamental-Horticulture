@@ -381,6 +381,87 @@ function injectOrderMeta(html, meta) {
   return page.replace('</head>', `    ${tags.join('\n    ')}\n  </head>`)
 }
 
+/* ---------------- the shop's own pages ---------------- */
+
+/**
+ * The addresses of the pages the footer links to, in the order it lists them.
+ *
+ * Their words are in frontend/src/data/pages.js and are baked into the build as
+ * catalogue/pages.json, so nothing here knows what any of them say — only which
+ * addresses exist, which is what the sitemap and the handler's check need.
+ *
+ * Keep in step with the routes in frontend/src/App.jsx and with RESERVED_SLUGS
+ * in backend/app/schemas/common.py, which stops a plant taking one of them.
+ */
+const INFO_PAGE_SLUGS = ['about', 'support', 'privacy', 'returns', 'shipping', 'terms']
+
+/** Everything a search result or a link preview needs to know about one of them. */
+function pageMeta(page, slug, { siteUrl = DEFAULT_SITE_URL } = {}) {
+  return {
+    slug,
+    title: `${page.title} — ${SITE_NAME}`,
+    ogTitle: page.title,
+    description: clip(page.lede, 180),
+    url: `${siteUrl}/${slug}`,
+  }
+}
+
+/**
+ * Put one of those pages' tags into the <head>, in place of the generic ones.
+ *
+ * No image and no product tags: a policy has neither. Unlike an order, these are
+ * meant to be indexed, so nothing here says noindex and they are in the sitemap.
+ */
+function injectPageMeta(html, meta) {
+  let page = html
+  for (const tag of REPLACED_TAGS) page = page.replace(tag, '')
+
+  const e = escapeHtml
+  const tags = [
+    `<title>${e(meta.title)}</title>`,
+    `<meta name="description" content="${e(meta.description)}" />`,
+    `<link rel="canonical" href="${e(meta.url)}" />`,
+    `<meta property="og:type" content="article" />`,
+    `<meta property="og:site_name" content="${SITE_NAME}" />`,
+    `<meta property="og:title" content="${e(meta.ogTitle)}" />`,
+    `<meta property="og:description" content="${e(meta.description)}" />`,
+    `<meta property="og:url" content="${e(meta.url)}" />`,
+    `<meta name="twitter:card" content="summary" />`,
+  ]
+
+  return page.replace('</head>', `    ${tags.join('\n    ')}\n  </head>`)
+}
+
+/**
+ * One of those pages as words, in the order the page itself draws them.
+ *
+ * The same reading as frontend/src/pages/InfoPage.jsx: the title, the line under
+ * it, then each section's heading, its list and its paragraphs. A section that
+ * has both puts the list first, because that is where the page puts it. Keeping
+ * the two in the same order is what keeps this a copy of the page rather than a
+ * second, different page written for a crawler.
+ */
+function pageBodyHtml(page, siteUrl = DEFAULT_SITE_URL) {
+  const e = escapeHtml
+  const parts = [`<h1>${e(page.title)}</h1>`, `<p>${e(page.lede)}</p>`]
+
+  for (const section of page.sections || []) {
+    if (section.heading) parts.push(`<h2>${e(section.heading)}</h2>`)
+
+    if (Array.isArray(section.list) && section.list.length > 0) {
+      const items = section.list.map((item) => `<li>${e(item)}</li>`).join('\n        ')
+      parts.push(`<ul>\n        ${items}\n      </ul>`)
+    }
+
+    for (const paragraph of section.paragraphs || []) parts.push(`<p>${e(paragraph)}</p>`)
+  }
+
+  // The way back to the shop, so a crawler that arrives on a policy can walk on.
+  parts.push(`<p><a href="${e(siteUrl)}/">${SITE_NAME}</a></p>`)
+
+  return `\n      ${parts.join('\n      ')}\n    `
+}
+
 /**
  * The address a request arrived on, used only to fetch the page it would have got.
  * Falls back to the site's own address if the headers look wrong, so a made-up
@@ -397,7 +478,13 @@ function requestOrigin(headers, fallback = DEFAULT_SITE_URL) {
   return /^[a-z0-9.-]+(:\d+)?$/i.test(host) && /^https?$/.test(proto) ? `${proto}://${host}` : fallback
 }
 
-/** sitemap.xml: the home page and every plant, with the day it last changed. */
+/**
+ * sitemap.xml: the home page, every plant, and the shop's own pages.
+ *
+ * Only a plant carries a lastmod, because only a plant has a day it was last
+ * saved. A policy changes when the code changes, and a date invented here would
+ * be a worse answer than none.
+ */
 function sitemapXml(plants, siteUrl = DEFAULT_SITE_URL) {
   const entry = (loc, lastmod) =>
     `  <url><loc>${escapeHtml(loc)}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ''}</url>`
@@ -406,6 +493,7 @@ function sitemapXml(plants, siteUrl = DEFAULT_SITE_URL) {
   const urls = [
     entry(`${siteUrl}/`, newest),
     ...plants.map((p) => entry(`${siteUrl}/${p.slug}`, (p.updated_at || '').slice(0, 10))),
+    ...INFO_PAGE_SLUGS.map((slug) => entry(`${siteUrl}/${slug}`)),
   ]
 
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`
@@ -414,6 +502,7 @@ function sitemapXml(plants, siteUrl = DEFAULT_SITE_URL) {
 module.exports = {
   DEFAULT_API_URL,
   DEFAULT_SITE_URL,
+  INFO_PAGE_SLUGS,
   // Exported so the parity test can check they are the same numbers the shop
   // uses (frontend/src/lib/orderLink.test.js).
   MAX_ORDER_PLANTS,
@@ -426,7 +515,10 @@ module.exports = {
   injectBody,
   injectMeta,
   injectOrderMeta,
+  injectPageMeta,
   orderMeta,
+  pageBodyHtml,
+  pageMeta,
   parseOrder,
   plantBodyHtml,
   plantMeta,

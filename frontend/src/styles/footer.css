@@ -1,0 +1,217 @@
+/* The band at the bottom of every public page. Drawn by components/SiteFooter.jsx.
+
+   It sits outside .page, so it carries its own gutters and centres its rows on
+   the same 64rem the shop grid uses. The ink is dimmed but never faded with
+   opacity: small type on cream goes illegible that way. */
+
+.site-footer {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2.25rem;
+  border-top: 1px solid var(--line);
+  background: var(--bg-2);
+  padding: 2.75rem 1.5rem calc(5.5rem + env(safe-area-inset-bottom));
+  font-size: 0.85rem;
+  line-height: 1.6;
+  color: var(--ink-dim);
+}
+
+.site-footer > * {
+  width: min(100%, 64rem);
+}
+
+.site-footer a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.site-footer a:hover {
+  color: var(--accent);
+}
+
+.site-footer a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 0.3rem;
+}
+
+/* ---------------- the three promises ---------------- */
+
+.site-footer__promises {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.promise {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+  height: 100%;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.9rem;
+  background: var(--bg);
+}
+
+.promise:hover {
+  border-color: var(--accent);
+}
+
+.promise__icon {
+  flex: none;
+  width: 1.4rem;
+  height: 1.4rem;
+  margin-top: 0.1rem;
+  color: var(--accent);
+}
+
+.promise__text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.promise__text strong {
+  font-weight: 600;
+  font-size: 0.86rem;
+  color: var(--ink);
+}
+
+.promise__text small {
+  font-size: 0.76rem;
+  line-height: 1.45;
+  color: var(--ink-dim);
+}
+
+/* ---------------- the three columns ---------------- */
+
+.site-footer__cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 2rem;
+}
+
+.site-footer__col h2,
+.site-footer__brand h2 {
+  margin: 0 0 0.75rem;
+  font-family: 'Fraunces', Georgia, 'Times New Roman', serif;
+  font-weight: 400;
+  font-size: 1.05rem;
+  color: var(--ink);
+}
+
+.site-footer__col ul {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.site-footer__label {
+  color: var(--ink);
+}
+
+/* ---------------- who we are ---------------- */
+
+.site-footer__mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin-bottom: 0.6rem;
+  font-family: 'Fraunces', Georgia, 'Times New Roman', serif;
+  font-size: 1.25rem;
+  color: var(--ink);
+}
+
+.site-footer__leaf {
+  width: 1.5rem;
+  height: 1.5rem;
+  color: var(--accent);
+}
+
+.site-footer__blurb {
+  margin: 0;
+  max-width: 30rem;
+  text-wrap: pretty;
+}
+
+.site-footer__socials {
+  display: flex;
+  gap: 0.55rem;
+  margin: 1rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.site-footer__socials a {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg);
+}
+
+.site-footer__socials a:hover {
+  border-color: var(--accent);
+}
+
+.site-footer__socials svg {
+  width: 1.15rem;
+  height: 1.15rem;
+}
+
+/* ---------------- the last line ---------------- */
+
+.site-footer__legal {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  border-top: 1px solid var(--line);
+  padding-top: 1.5rem;
+  font-size: 0.75rem;
+}
+
+.site-footer__photos {
+  margin: 0;
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+.site-footer__photos a {
+  color: var(--accent);
+  text-underline-offset: 0.18em;
+}
+
+/* ---------------- on a phone ---------------- */
+
+@media (max-width: 47.9rem) {
+  .site-footer {
+    gap: 1.75rem;
+    padding-top: 2.25rem;
+  }
+
+  /* Three promises side by side on a phone leave three words a line. Stacked,
+     each one still reads as a sentence. */
+  .site-footer__promises,
+  .site-footer__cols {
+    grid-template-columns: 1fr;
+  }
+
+  .site-footer__cols {
+    gap: 1.75rem;
+  }
+
+  .promise {
+    padding: 0.75rem 0.85rem;
+  }
+}

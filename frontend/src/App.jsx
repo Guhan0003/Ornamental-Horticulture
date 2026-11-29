@@ -4,9 +4,11 @@ import Home from './pages/Home.jsx'
 import OrderPage from './pages/OrderPage.jsx'
 import PlantPage from './pages/PlantPage.jsx'
 import NotFound from './pages/NotFound.jsx'
+import InfoPage from './pages/InfoPage.jsx'
 import ContactButton from './components/ContactButton.jsx'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
 import MyList from './components/MyList.jsx'
+import SiteFooter from './components/SiteFooter.jsx'
 import { getSettings } from './lib/api.js'
 import { setSavedContact, useContact } from './lib/contactStore.js'
 
@@ -47,11 +49,24 @@ export default function App() {
         {/* a customer's whole order with its photos, linked from their WhatsApp message */}
         <Route path="/order" element={<OrderPage />} />
 
+        {/* the shop's own pages, linked from the footer. Their words are in
+            data/pages.js, and their addresses are reserved on the server so no
+            plant can be given one. */}
+        <Route path="/about" element={<InfoPage name="about" />} />
+        <Route path="/support" element={<InfoPage name="support" />} />
+        <Route path="/privacy" element={<InfoPage name="privacy" />} />
+        <Route path="/returns" element={<InfoPage name="returns" />} />
+        <Route path="/shipping" element={<InfoPage name="shipping" />} />
+        <Route path="/terms" element={<InfoPage name="terms" />} />
+
         {/* one plant, one permanent URL: /peace-lily. Static routes above win. */}
         <Route path="/:slug" element={<PlantPage />} />
 
         <Route path="*" element={<NotFound />} />
       </Routes>
+
+      {/* the shop's own footer under every public page; hidden in the admin */}
+      <SiteFooter />
 
       {/* bottom-left contact button on every public page; hidden in the admin */}
       <ContactButton />

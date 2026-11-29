@@ -1,0 +1,121 @@
+/* About, Lifetime Support and the policy pages. Drawn by pages/InfoPage.jsx.
+
+   These are the only pages on the site that are mostly words, so they undo the
+   two things .page does for a card: it centres its contents in the window, and
+   it centres the text. A policy read down the middle of the screen is a policy
+   nobody finishes. */
+
+.page--info {
+  justify-content: flex-start;
+  padding-top: 3.5rem;
+  text-align: left;
+}
+
+.info {
+  position: relative;
+  width: min(100%, 44rem);
+  animation: rise 0.6s cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+
+.info__head {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 1.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.info__title {
+  margin: 0 0 0.75rem;
+  font-family: 'Fraunces', Georgia, 'Times New Roman', serif;
+  font-weight: 400;
+  font-size: clamp(2rem, 8vw, 2.8rem);
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+
+.info__lede {
+  margin: 0 0 0.9rem;
+  font-size: 1.05rem;
+  line-height: 1.6;
+  color: var(--ink-dim);
+  text-wrap: pretty;
+}
+
+.info__updated {
+  margin: 0;
+  font-size: 0.78rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+}
+
+.info__section {
+  margin-top: 2.25rem;
+}
+
+.info__section h2 {
+  margin: 0 0 0.75rem;
+  font-family: 'Fraunces', Georgia, 'Times New Roman', serif;
+  font-weight: 400;
+  font-size: 1.3rem;
+  line-height: 1.25;
+}
+
+.info__section p {
+  margin: 0 0 1rem;
+  font-size: 0.97rem;
+  line-height: 1.75;
+  color: var(--ink-dim);
+  text-wrap: pretty;
+}
+
+.info__section ul {
+  margin: 0 0 1rem;
+  padding-left: 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.info__section li {
+  font-size: 0.97rem;
+  line-height: 1.7;
+  color: var(--ink-dim);
+  text-wrap: pretty;
+}
+
+.info__section li::marker {
+  color: var(--accent);
+}
+
+/* The first section of a page often has no heading, so it should not start with
+   a hole where one would have been. */
+.info__section:first-of-type {
+  margin-top: 1.75rem;
+}
+
+.info__back {
+  margin: 2.5rem 0 0;
+  border-top: 1px solid var(--line);
+  padding-top: 1.5rem;
+  font-size: 0.9rem;
+}
+
+.info__back a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.info__back a:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+@media (max-width: 47.9rem) {
+  .page--info {
+    padding-top: 2.25rem;
+  }
+
+  .info__section {
+    margin-top: 1.9rem;
+  }
+}

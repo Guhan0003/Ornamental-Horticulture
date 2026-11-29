@@ -170,9 +170,12 @@ def test_malformed_slug_is_rejected(client, admin_headers, slug):
     assert response.status_code == 422
 
 
-@pytest.mark.parametrize("slug", ["admin", "api", "assets"])
+@pytest.mark.parametrize(
+    "slug",
+    ["admin", "api", "assets", "order", "about", "support", "privacy", "returns", "shipping", "terms"],
+)
 def test_slug_cannot_shadow_a_site_route(client, admin_headers, slug):
-    """Plant pages live at /<slug>, so /admin must stay the admin."""
+    """Plant pages live at /<slug>, so /admin must stay the admin and /terms the terms."""
     response = client.post("/api/v1/plants", headers=admin_headers, json=plant_data(slug=slug))
     assert response.status_code == 422
 

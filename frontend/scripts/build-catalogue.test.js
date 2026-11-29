@@ -18,6 +18,11 @@ import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { INFO_PAGES } from '../src/data/pages.js'
+
+// Every page the shop has. server/share.test.js is where this list is held to
+// the addresses the routes, the footer and the server all agree on.
+const INFO_PAGE_SLUGS = Object.keys(INFO_PAGES).sort()
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'build-catalogue.js')
 
@@ -82,7 +87,7 @@ const readJson = async (path) => JSON.parse(await readFile(path, 'utf8'))
 
 /* ---------------- what it writes ---------------- */
 
-test('it writes an index, the settings, and a file per plant', async () => {
+test('it writes an index, the settings, the shop’s pages and a file per plant', async () => {
   const shop = await api({
     '/api/v1/plants': [PLANT('peace-lily'), PLANT('zz-plant')],
     '/api/v1/plants/peace-lily': PLANT('peace-lily'),
@@ -95,11 +100,20 @@ test('it writes an index, the settings, and a file per plant', async () => {
       const { code } = await run({ VITE_API_URL: shop.url, CATALOGUE_OUT: out })
       assert.equal(code, 0)
 
-      assert.deepEqual((await readdir(out)).sort(), ['index.json', 'plants', 'settings.json'])
+      assert.deepEqual(
+        (await readdir(out)).sort(),
+        ['index.json', 'pages.json', 'plants', 'settings.json'],
+      )
       assert.deepEqual(
         (await readdir(join(out, 'plants'))).sort(),
         ['peace-lily.json', 'zz-plant.json'],
       )
+
+      // The shop's own pages come from the code, not the API, and are written
+      // out whole so api/page.js can give a crawler the words a visitor sees.
+      const pages = await readJson(join(out, 'pages.json'))
+      assert.deepEqual(Object.keys(pages).sort(), INFO_PAGE_SLUGS)
+      assert.ok(pages.returns.sections.length > 0)
 
       // The same JSON the API gave, at the same shape, so the shop's own client
       // can read a file where it used to read an address.

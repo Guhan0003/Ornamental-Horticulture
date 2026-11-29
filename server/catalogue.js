@@ -31,6 +31,7 @@ const TIMEOUT = 8000
 
 const indexUrl = (origin) => `${origin}${CATALOGUE}/index.json`
 const settingsUrl = (origin) => `${origin}${CATALOGUE}/settings.json`
+const pagesUrl = (origin) => `${origin}${CATALOGUE}/pages.json`
 const plantUrl = (origin, slug) =>
   `${origin}${CATALOGUE}/plants/${encodeURIComponent(slug)}.json`
 
@@ -72,6 +73,13 @@ const readPlant = (origin, apiUrl, slug) =>
   firstJson([plantUrl(origin, slug), `${apiUrl}/api/v1/plants/${encodeURIComponent(slug)}`])
 
 /**
+ * The shop's own pages, by address. These live only in the build — the API has
+ * never heard of them — so there is nowhere else to fall back to, and a build
+ * that shipped without them simply leaves the crawler the page it already had.
+ */
+const readPages = (origin) => firstJson([pagesUrl(origin)])
+
+/**
  * The page a browser would have been given, which the handlers then write into.
  *
  * Read from the deployment the handler is running in, so it is the same HTML the
@@ -92,8 +100,10 @@ module.exports = {
   USER_AGENT,
   firstJson,
   indexUrl,
+  pagesUrl,
   plantUrl,
   readPage,
+  readPages,
   readPlant,
   readPlants,
   settingsUrl,

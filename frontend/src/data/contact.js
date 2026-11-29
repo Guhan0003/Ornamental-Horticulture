@@ -33,4 +33,10 @@ export const contact = {
 
   // The handle only, without @ or the full link.
   instagram: 'stomatalworld',
+
+  // Not shown anywhere yet, and not on the dashboard's Settings page either.
+  // Put the full link to the page or channel here and its icon appears in the
+  // footer; leave either empty and nothing is drawn for it.
+  facebook: '',
+  youtube: '',
 }

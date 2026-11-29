@@ -66,6 +66,21 @@
       "destination": "/api/order"
     },
     {
+      "source": "/:page(about|support|privacy|returns|shipping|terms)",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(WhatsApp|whatsapp|facebookexternalhit|Facebot|Twitterbot|TelegramBot|Slackbot|LinkedInBot|Discordbot|Googlebot|bingbot|Applebot|Pinterestbot|SkypeUriPreview|Embedly).*"
+        }
+      ],
+      "destination": "/api/page?page=:page"
+    },
+    {
+      "source": "/:page(about|support|privacy|returns|shipping|terms)",
+      "destination": "/index.html"
+    },
+    {
       "source": "/:slug([a-z0-9-]+)",
       "has": [
         {
