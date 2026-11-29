@@ -1,0 +1,67 @@
+/* The two small inputs both sign-in and the account pages use (account/ui/). */
+
+.code-input {
+  width: 100%;
+  max-width: 14rem;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-2);
+  color: var(--ink);
+  font: inherit;
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.45em;
+  text-align: center;
+}
+
+.code-input:focus-visible,
+.phone-field:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.code-input[aria-invalid],
+.phone-field[data-invalid] {
+  border-color: #b3261e;
+}
+
+.phone-field {
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-2);
+  overflow: hidden;
+}
+
+.phone-field__prefix {
+  display: flex;
+  align-items: center;
+  padding: 0 0.75rem;
+  border-right: 1px solid var(--line);
+  color: var(--ink-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.phone-field input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.7rem 0.9rem;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.phone-field input:focus {
+  outline: none;
+}
+
+.account-loading {
+  padding: 3rem 1rem;
+  text-align: center;
+  color: var(--ink-dim);
+}
