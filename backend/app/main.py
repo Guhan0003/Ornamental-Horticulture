@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from app.api.v1.router import api_router
+from app.api.v1.router import build_api_router
 from app.core.config import settings
 
 # The schema is managed by Alembic: run `alembic upgrade head` before starting.
@@ -61,7 +61,7 @@ def create_app() -> FastAPI:
         allow_headers=["Authorization", "Content-Type"],
     )
 
-    app.include_router(api_router, prefix=settings.API_V1_PREFIX)
+    app.include_router(build_api_router(settings), prefix=settings.API_V1_PREFIX)
 
     # Local development stores uploads on disk and serves them from here. With
     # Supabase Storage the photos have their own public URLs, and on Vercel the

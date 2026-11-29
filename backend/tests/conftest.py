@@ -50,6 +50,55 @@ def client(db_session):
 
 
 @pytest.fixture
+def account_client(db_session, monkeypatch):
+    """
+    A client for an app built with customer accounts switched on.
+
+    Built fresh rather than reusing `app`, whose routes were fixed at import by
+    whatever the developer's .env said; CI has no .env, so accounts are off there.
+    """
+    from app.main import create_app
+
+    monkeypatch.setattr(settings, "ACCOUNTS_ENABLED", True)
+    monkeypatch.setattr(settings, "OTP_HASH_KEY", "test-otp-hash-key-" + "x" * 32)
+    monkeypatch.setattr(settings, "EMAIL_PROVIDER", "console")
+    monkeypatch.setattr(settings, "PHONE_OTP_PROVIDER", "console")
+    accounts_app = create_app()
+    accounts_app.dependency_overrides[get_db] = lambda: db_session
+
+    with TestClient(accounts_app) as test_client:
+        yield test_client
+
+
+@pytest.fixture
+def make_customer(db_session):
+    """
+    Make a customer and return (user, headers) with a valid access token.
+
+        user, headers = make_customer(email="asha@example.com")
+    """
+    from datetime import datetime, timezone
+
+    from app.core.security import create_customer_access_token
+    from app.models.customer import User
+
+    def make(**fields):
+        now = datetime.now(timezone.utc)
+        fields.setdefault("name", "Asha")
+        if fields.get("email"):
+            fields.setdefault("email_verified_at", now)
+        if fields.get("phone_e164"):
+            fields.setdefault("phone_verified_at", now)
+        user = User(**fields)
+        db_session.add(user)
+        db_session.commit()
+        token = create_customer_access_token(user.public_id)
+        return user, {"Authorization": f"Bearer {token}"}
+
+    return make
+
+
+@pytest.fixture
 def admin_headers(client):
     response = client.post(
         "/api/v1/auth/login",
