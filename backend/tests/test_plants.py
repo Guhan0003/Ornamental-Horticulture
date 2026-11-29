@@ -172,7 +172,11 @@ def test_malformed_slug_is_rejected(client, admin_headers, slug):
 
 @pytest.mark.parametrize(
     "slug",
-    ["admin", "api", "assets", "order", "about", "support", "privacy", "returns", "shipping", "terms"],
+    [
+        "admin", "api", "assets", "order", "about", "support", "privacy", "returns", "shipping", "terms",
+        # The customer pages of M2–M4, reserved ahead of them.
+        "account", "login", "cart", "checkout", "orders",
+    ],
 )
 def test_slug_cannot_shadow_a_site_route(client, admin_headers, slug):
     """Plant pages live at /<slug>, so /admin must stay the admin and /terms the terms."""

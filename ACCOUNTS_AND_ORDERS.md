@@ -248,11 +248,17 @@ to `main` deploys the live shop.
 - [x] Provider interfaces: `EmailSender`, `PhoneOtpSender`, `PaymentProvider` with `console` / `none` implementations
 - [ ] Decide the dev database: SQLite for speed, plus a free dev Supabase project for checking migrations on Postgres
 
+*Note:* `cryptography` is pinned in `requirements.txt` because PyJWT needs it to check Google's RS256 signatures.
+
 **M1 — Accounts (backend)**
-- [ ] Migrations `0008`+: `users`, `user_identities`, `user_sessions`, `otp_challenges`, `addresses`, `user_consents`
+- [x] Migrations `0008`+: `users`, `user_identities`, `user_sessions`, `otp_challenges`, `addresses`, `user_consents`
 - [ ] Google ID-token verification, OTP send and verify with rate limits, refresh sessions, sign out
 - [ ] Profile, verify phone and email, addresses CRUD with pincode checks, delete account
 - [ ] Reserve the new routes in `RESERVED_SLUGS`; tests for each endpoint, both switch states
+
+*Notes:* `0008` is checked against the models by autogenerate's own comparison, on SQLite only so far (it has not been run on Postgres).
+The five customer addresses are now in `RESERVED_SLUGS`; the box above waits for the endpoint tests.
+Real senders are built: Resend for email, WhatsApp Cloud API and MSG91 for phone codes. Amazon SES is not, because it needs boto3.
 
 **M2 — Accounts (frontend)**
 - [ ] Sign-in sheet: Continue with Google, or email / phone with a code

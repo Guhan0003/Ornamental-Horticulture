@@ -87,8 +87,9 @@ Deep Dive icons: `origin`, `water`, `sun`, `sparkle`, `paw`, `pot`, `landscape`,
 `seed/peace-lily.json` is a complete example.
 
 **Addresses are permanent.** A slug can't be edited, and can't be `admin`, `api`,
-`assets` or `order` (plant pages live at the top level of the site, so a slug must not
-shadow a route the site uses itself). When a plant is deleted its slug goes into
+`assets`, `order` or any other address in `RESERVED_SLUGS` (`app/schemas/common.py`):
+plant pages live at the top level of the site, so a slug must not shadow a route the
+site uses itself. When a plant is deleted its slug goes into
 `retired_slugs` so no other plant can ever take it — an old QR label may still point
 there.
 
@@ -146,6 +147,59 @@ domain (`stomatalworld.vercel.app`, `ornamental-horticulture.vercel.app`), and
 localhost for development. An old address stays on the list as long as an old QR label
 might still send someone to it.
 
+## Customer accounts
+
+Being built on `guhan/accounts-cart-orders`; the plan is
+[ACCOUNTS_AND_ORDERS.md](../ACCOUNTS_AND_ORDERS.md). Customers have nothing to do with
+the admin login above: their own tables, their own token type, and a token of one kind
+is refused where the other is expected.
+
+**The switch.** `ACCOUNTS_ENABLED=false` (the default) means the customer routes are not
+registered at all, so they answer `404` rather than refusing: the shop runs exactly as
+before. Set it to `true` in `.env` to work on them.
+
+**The tables**, from migration `0008` (`app/models/customer.py`):
+
+| | |
+|---|---|
+| `users` | the customer: name, email and phone (each optional, unique when set, verified separately), status |
+| `user_identities` | a Google sign-in, keyed on Google's `sub`, never on the email |
+| `user_sessions` | one signed-in device; only a hash of its refresh token is kept, so it can be revoked |
+| `otp_challenges` | one code sent, kept as an HMAC; also what the sending limits count |
+| `addresses` | where plants go; soft-deleted, because orders will point at them |
+| `user_consents` | which version of the terms and privacy policy was agreed to, and when (DPDP Act) |
+
+**The routes**, under `/api/v1/account`:
+
+| | |
+|---|---|
+| `auth/…` | Continue with Google, send and check a one-time code, renew the session, sign out |
+| `me` | read and edit the profile, verify a phone or an email, delete the account |
+| `addresses` | list, add, edit and remove addresses, with pincode checks |
+
+**Trying it locally, free.** With `EMAIL_PROVIDER=console` and `PHONE_OTP_PROVIDER=console`
+(the defaults) nothing is sent anywhere: the code is printed in the terminal running
+`uvicorn`, as a `[console email]` or `[console OTP]` line. Copy it from there into the
+sign-in sheet. Console is refused in production, by the settings and again by the
+factory that hands out senders.
+
+**The real senders** (`app/services/providers/`), each switched by its env var:
+
+| | |
+|---|---|
+| `EMAIL_PROVIDER=resend` | Resend, with `RESEND_API_KEY`. The `EMAIL_FROM` domain must be verified in Resend. |
+| `PHONE_OTP_PROVIDER=whatsapp` | Meta's WhatsApp Cloud API, an approved authentication template with a copy-code button. |
+| `PHONE_OTP_PROVIDER=msg91` | MSG91 SMS. Delivers only after TRAI DLT registration. |
+| `EMAIL_PROVIDER=ses` | Not built: it needs boto3, a new dependency, and a decision first. |
+
+A refusal, a timeout or an unreachable provider raises `DeliveryFailed` with the
+provider's name and the HTTP status, and is logged at `ERROR`. The code, the key and
+the provider's answer are never in either.
+
+**The tables themselves** come from `alembic upgrade head`, like every other table.
+New customer pages have their addresses reserved already: no plant can take `account`,
+`login`, `cart`, `checkout` or `orders`.
+
 ## Photos clean up after themselves
 
 Every upload is a new object in storage, so replacing a plant's photo or
@@ -199,6 +253,13 @@ Migration `0007` adds `site_settings`, the contact details the dashboard edits. 
 `0006` and `0007` only add a table, and the code that reads them treats a missing table
 as "nothing saved yet" rather than an error, so the code can ship a moment before its
 migration without a customer feeling it. Run them before deploying all the same.
+
+Migration `0008` adds the six customer tables (see [Customer accounts](#customer-accounts)).
+It only adds tables, and nothing reads them unless `ACCOUNTS_ENABLED` is on, so it can
+run before the code that uses them. Downgrading drops them and every customer in them:
+take a backup first on any database that has real customers.
+`tests/test_customer_migration.py` checks the migrated schema against the models with
+autogenerate's own comparison, so a model changed without a migration fails the suite.
 
 ## Tests
 

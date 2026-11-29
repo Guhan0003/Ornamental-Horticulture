@@ -6,9 +6,9 @@ from pydantic import AfterValidator, StringConstraints
 SLUG_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 # Plant pages live at the top level (/peace-lily), so a slug must not shadow a
-# route the site itself uses. The last six are the shop's own pages, linked from
-# the footer (frontend/src/data/pages.js); add an address here whenever one is
-# added there, or the plant with that slug becomes unreachable.
+# route the site itself uses. The six after "order" are the shop's own pages,
+# linked from the footer (frontend/src/data/pages.js); add an address here
+# whenever one is added there, or the plant with that slug becomes unreachable.
 RESERVED_SLUGS = frozenset(
     {
         "admin",
@@ -21,6 +21,14 @@ RESERVED_SLUGS = frozenset(
         "returns",
         "shipping",
         "terms",
+        # The customer pages coming with accounts, cart and orders (M2–M4 in
+        # ACCOUNTS_AND_ORDERS.md), reserved before they exist so no plant can
+        # take the address first.
+        "account",
+        "login",
+        "cart",
+        "checkout",
+        "orders",
     }
 )
 
