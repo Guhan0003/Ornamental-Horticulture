@@ -8,8 +8,12 @@
 const PRODUCTION_API = 'https://stomatalworld-api.vercel.app'
 const DEVELOPMENT_API = 'http://localhost:8000'
 
-const BASE_URL = (
-  import.meta.env.VITE_API_URL || (import.meta.env.PROD ? PRODUCTION_API : DEVELOPMENT_API)
+// Vite replaces import.meta.env when it builds; under `node --test` there is
+// none, so the account client (which imports this) can still be tested.
+const env = import.meta.env ?? {}
+
+export const BASE_URL = (
+  env.VITE_API_URL || (env.PROD ? PRODUCTION_API : DEVELOPMENT_API)
 ).replace(/\/$/, '')
 
 const TOKEN_KEY = 'stomatalworld.token'

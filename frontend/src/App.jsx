@@ -11,10 +11,19 @@ import MyList from './components/MyList.jsx'
 import SiteFooter from './components/SiteFooter.jsx'
 import { getSettings } from './lib/api.js'
 import { setSavedContact, useContact } from './lib/contactStore.js'
+import { ACCOUNTS_ENABLED } from './lib/features.js'
 
 // Loaded only when an admin route is opened. A customer in a shop is on a
 // phone and a weak connection; the dashboard has no business in that download.
 const AdminRoutes = lazy(() => import('./admin/AdminRoutes.jsx'))
+
+// Customer accounts, the same way: their own chunks, fetched only when needed,
+// and with ACCOUNTS_ENABLED false at build time not part of the site at all.
+const AccountShell = ACCOUNTS_ENABLED ? lazy(() => import('./account/AccountShell.jsx')) : null
+const AccountRoutes = ACCOUNTS_ENABLED ? lazy(() => import('./account/AccountRoutes.jsx')) : null
+const LoginPage = ACCOUNTS_ENABLED ? lazy(() => import('./account/signin/LoginPage.jsx')) : null
+
+const accountFallback = <div className="account-loading">Loading…</div>
 
 export default function App() {
   // The phone and WhatsApp numbers, the email and the Instagram handle come from the
@@ -49,6 +58,29 @@ export default function App() {
         {/* a customer's whole order with its photos, linked from their WhatsApp message */}
         <Route path="/order" element={<OrderPage />} />
 
+        {/* customer accounts. Their addresses are reserved on the server
+            (RESERVED_SLUGS), so no plant can be given one. */}
+        {ACCOUNTS_ENABLED && (
+          <Route
+            path="/login"
+            element={
+              <Suspense fallback={accountFallback}>
+                <LoginPage />
+              </Suspense>
+            }
+          />
+        )}
+        {ACCOUNTS_ENABLED && (
+          <Route
+            path="/account/*"
+            element={
+              <Suspense fallback={accountFallback}>
+                <AccountRoutes />
+              </Suspense>
+            }
+          />
+        )}
+
         {/* the shop's own pages, linked from the footer. Their words are in
             data/pages.js, and their addresses are reserved on the server so no
             plant can be given one. */}
@@ -73,6 +105,13 @@ export default function App() {
 
       {/* bottom-centre "My list" pill and its sheet on every public page; hidden in the admin */}
       <MyList />
+
+      {/* the account button, the sign-in sheet, and restoring the session on load */}
+      {ACCOUNTS_ENABLED && (
+        <Suspense fallback={null}>
+          <AccountShell />
+        </Suspense>
+      )}
     </ErrorBoundary>
   )
 }
