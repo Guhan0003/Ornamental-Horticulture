@@ -252,12 +252,12 @@ to `main` deploys the live shop.
 
 **M1 — Accounts (backend)**
 - [x] Migrations `0008`+: `users`, `user_identities`, `user_sessions`, `otp_challenges`, `addresses`, `user_consents`
-- [ ] Google ID-token verification, OTP send and verify with rate limits, refresh sessions, sign out
-- [ ] Profile, verify phone and email, addresses CRUD with pincode checks, delete account
-- [ ] Reserve the new routes in `RESERVED_SLUGS`; tests for each endpoint, both switch states
+- [x] Google ID-token verification, OTP send and verify with rate limits, refresh sessions, sign out
+- [x] Profile, verify phone and email, addresses CRUD with pincode checks, delete account
+- [x] Reserve the new routes in `RESERVED_SLUGS`; tests for each endpoint, both switch states
 
 *Notes:* `0008` is checked against the models by autogenerate's own comparison, on SQLite only so far (it has not been run on Postgres).
-The five customer addresses are now in `RESERVED_SLUGS`; the box above waits for the endpoint tests.
+The five customer addresses are in `RESERVED_SLUGS`, and every endpoint is tested with accounts on and off.
 Real senders are built: Resend for email, WhatsApp Cloud API and MSG91 for phone codes. Amazon SES is not, because it needs boto3.
 
 **M2 — Accounts (frontend)**

@@ -4,7 +4,7 @@ Deleting a customer's account, as India's DPDP Act 2023 lets them ask.
 The users row stays, because orders will point at it and the shop's books have
 to keep adding up. Everything that says who the person was goes: name, email,
 phone, photo, the Google link, every saved address's door and phone number, and
-any code still waiting to be used. Every signed-in device is signed out.
+every code ever sent to them. Every signed-in device is signed out.
 
 Two things are kept on purpose. Consent records, because they are the shop's
 legal proof of what was agreed to and when. And each address's city, state and
@@ -32,7 +32,10 @@ def delete_account(db: Session, user: User) -> None:
     mine = OtpChallenge.user_id == user.id
     if destinations:
         mine = or_(mine, OtpChallenge.destination.in_(destinations))
-    db.execute(delete(OtpChallenge).where(mine, OtpChallenge.consumed_at.is_(None)))
+    # Used codes too: each row names the email or phone it went to, and nothing
+    # needs them once the account is gone. (A deleted account's codes no longer
+    # count towards anyone's sending limits, which is right: the address is free.)
+    db.execute(delete(OtpChallenge).where(mine))
 
     db.execute(delete(UserIdentity).where(UserIdentity.user_id == user.id))
 

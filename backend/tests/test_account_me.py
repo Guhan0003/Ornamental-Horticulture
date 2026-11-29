@@ -351,7 +351,8 @@ def test_delete_anonymises_everything(account_client, make_customer, db_session)
 
     assert db_session.get(OtpChallenge, pending_mine) is None
     assert db_session.get(OtpChallenge, pending_by_email) is None
-    assert db_session.get(OtpChallenge, used) is not None
+    # Used codes go too: each still names the email or phone it was sent to.
+    assert db_session.get(OtpChallenge, used) is None
     assert db_session.get(OtpChallenge, someone_else) is not None
 
     # The legal record stays.
