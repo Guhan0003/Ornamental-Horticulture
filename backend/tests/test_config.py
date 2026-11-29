@@ -14,7 +14,9 @@ def production(**overrides):
         "SUPABASE_URL": "https://x.supabase.co",
         "SUPABASE_SERVICE_KEY": "sb_secret_example",
     }
-    return Settings(**{**defaults, **overrides})
+    # Not the developer's .env: one with accounts switched on for local testing
+    # would otherwise make every production case here about accounts instead.
+    return Settings(_env_file=None, **{**defaults, **overrides})
 
 
 def test_development_allows_the_defaults():

@@ -1,13 +1,31 @@
 import os
 from functools import lru_cache
+from typing import Literal
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Obvious placeholder, and long enough not to trip HS256 key-length warnings
 # in development. Refused outright when ENVIRONMENT=production.
 DEV_SECRET_KEY = "dev-only-insecure-key-do-not-use-in-production"
 MIN_SECRET_KEY_LENGTH = 32
+# Held to the same length as SECRET_KEY: anyone holding the OTP key can test
+# every six-digit code against a stored hash in well under a second.
+MIN_OTP_HASH_KEY_LENGTH = 32
+
+# The keys each provider cannot work without. A provider chosen without them
+# would fail on the first customer who asked for a code, not at startup.
+EMAIL_PROVIDER_KEYS = {
+    "console": (),
+    "resend": ("RESEND_API_KEY",),
+    "ses": ("AWS_REGION", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"),
+}
+PHONE_OTP_PROVIDER_KEYS = {
+    "console": (),
+    "whatsapp": ("WHATSAPP_PHONE_NUMBER_ID", "WHATSAPP_ACCESS_TOKEN", "WHATSAPP_OTP_TEMPLATE"),
+    "msg91": ("MSG91_AUTH_KEY", "MSG91_OTP_TEMPLATE_ID"),
+}
+RAZORPAY_KEYS = ("RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET")
 
 
 class Settings(BaseSettings):
@@ -82,6 +100,58 @@ class Settings(BaseSettings):
     MEDIA_ROOT: str = "./media"
     MEDIA_URL: str = "/media"
 
+    # --- Customer accounts, cart and orders (ACCOUNTS_AND_ORDERS.md) ---------
+    # Off means the routes are not registered at all, the rule COMMERCE.md §4
+    # set for prices: gate the API, not just the button. Both off is the live
+    # shop today, and asks for nothing else in this section.
+    ACCOUNTS_ENABLED: bool = False
+    CHECKOUT_ENABLED: bool = False
+
+    # Where the shop itself answers, for links in emails and OAuth origins.
+    PUBLIC_SITE_URL: str = "http://localhost:5173"
+
+    # A short access token, renewed from a long refresh session that is stored
+    # hashed in the database, so a lost phone can be signed out from elsewhere.
+    CUSTOMER_ACCESS_TOKEN_MINUTES: int = Field(default=15, ge=1)
+    CUSTOMER_SESSION_DAYS: int = Field(default=30, ge=1)
+
+    # Continue with Google. Only the client ID is needed: the browser gets a
+    # signed ID token, and this server checks Google's signature and our
+    # audience on it.
+    GOOGLE_CLIENT_ID: str = ""
+
+    # One-time codes. Fewer than four digits is guessable inside the attempt
+    # limit; more than eight is miserable to copy off a lock screen.
+    OTP_LENGTH: int = Field(default=6, ge=4, le=8)
+    OTP_TTL_MINUTES: int = Field(default=10, ge=1)
+    OTP_MAX_ATTEMPTS: int = Field(default=5, ge=1)
+    OTP_RESEND_SECONDS: int = Field(default=60, ge=0)
+    # Codes are stored as an HMAC with this key, never as the code itself.
+    OTP_HASH_KEY: str = ""
+
+    # "console" prints the message in the backend terminal: free, and for
+    # local testing only. See app/services/providers/.
+    EMAIL_PROVIDER: Literal["console", "resend", "ses"] = "console"
+    EMAIL_FROM: str = "StomatalWorld <hello@stomatalworld.app>"
+    RESEND_API_KEY: str = ""
+    AWS_REGION: str = "ap-south-1"
+    AWS_ACCESS_KEY_ID: str = ""
+    AWS_SECRET_ACCESS_KEY: str = ""
+
+    PHONE_OTP_PROVIDER: Literal["console", "whatsapp", "msg91"] = "console"
+    WHATSAPP_PHONE_NUMBER_ID: str = ""
+    WHATSAPP_ACCESS_TOKEN: str = ""
+    WHATSAPP_OTP_TEMPLATE: str = ""
+    MSG91_AUTH_KEY: str = ""
+    MSG91_OTP_TEMPLATE_ID: str = ""
+
+    # "none" is allowed even with checkout on: orders are then handed to
+    # WhatsApp and paid for there (decision D4).
+    PAYMENT_PROVIDER: Literal["none", "razorpay"] = "none"
+    RAZORPAY_KEY_ID: str = ""
+    RAZORPAY_KEY_SECRET: str = ""
+    RAZORPAY_WEBHOOK_SECRET: str = ""
+
     @property
     def is_production(self) -> bool:
         return self.ENVIRONMENT.lower() == "production"
@@ -126,6 +196,87 @@ class Settings(BaseSettings):
             )
 
         return self
+
+    @model_validator(mode="after")
+    def _require_accounts_for_checkout(self) -> "Settings":
+        """
+        Checkout signs the customer in first, so it cannot run without accounts.
+        Checked in every environment: it is a mistake in the config wherever it
+        is made, not only in production.
+        """
+        if self.CHECKOUT_ENABLED and not self.ACCOUNTS_ENABLED:
+            raise ValueError(
+                "CHECKOUT_ENABLED needs ACCOUNTS_ENABLED=true as well: checkout asks "
+                "the customer to sign in, and with accounts off there is nothing to "
+                "sign in to."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _require_real_sign_in_in_production(self) -> "Settings":
+        """
+        With accounts on in production, every way of signing in has to really
+        work, and no customer's code may end up in the server logs.
+
+        With accounts off, which is the live shop today, none of this is asked
+        for, so the current production environment keeps starting unchanged.
+        """
+        if not (self.is_production and self.ACCOUNTS_ENABLED):
+            return self
+
+        if len(self.OTP_HASH_KEY) < MIN_OTP_HASH_KEY_LENGTH:
+            raise ValueError(
+                f"Set OTP_HASH_KEY to at least {MIN_OTP_HASH_KEY_LENGTH} characters "
+                "before switching accounts on in production; it is what stops a "
+                "copy of the database from giving away the codes:\n"
+                '  python -c "import secrets; print(secrets.token_urlsafe(32))"'
+            )
+
+        if not self.GOOGLE_CLIENT_ID:
+            raise ValueError(
+                "Set GOOGLE_CLIENT_ID before switching accounts on in production; "
+                "without it the Continue with Google button cannot work."
+            )
+
+        if self.EMAIL_PROVIDER == "console":
+            raise ValueError(
+                "EMAIL_PROVIDER is 'console', which prints customers' sign-in codes "
+                "into the server logs instead of emailing them. Set it to 'resend' "
+                "or 'ses' in production."
+            )
+
+        if self.PHONE_OTP_PROVIDER == "console":
+            raise ValueError(
+                "PHONE_OTP_PROVIDER is 'console', which prints customers' sign-in "
+                "codes into the server logs instead of sending them. Set it to "
+                "'whatsapp' or 'msg91' in production."
+            )
+
+        self._require_keys("EMAIL_PROVIDER", EMAIL_PROVIDER_KEYS[self.EMAIL_PROVIDER])
+        self._require_keys(
+            "PHONE_OTP_PROVIDER", PHONE_OTP_PROVIDER_KEYS[self.PHONE_OTP_PROVIDER]
+        )
+        return self
+
+    @model_validator(mode="after")
+    def _require_razorpay_keys(self) -> "Settings":
+        """
+        Razorpay chosen without its keys would fail at the first payment, or
+        worse, be unable to check that a webhook really came from Razorpay.
+        Refused wherever it is chosen, development included.
+        """
+        if self.PAYMENT_PROVIDER == "razorpay":
+            self._require_keys("PAYMENT_PROVIDER", RAZORPAY_KEYS)
+        return self
+
+    def _require_keys(self, choice: str, keys: tuple[str, ...]) -> None:
+        missing = [key for key in keys if not getattr(self, key)]
+        if missing:
+            raise ValueError(
+                f"{choice} is '{getattr(self, choice)}', which needs "
+                f"{', '.join(missing)} set; without them it would fail on the first "
+                "customer to reach it rather than here at startup."
+            )
 
     @property
     def uses_supabase_storage(self) -> bool:

@@ -1,0 +1,298 @@
+# Accounts, cart and orders — the plan
+
+**Status: planning, on branch `guhan/accounts-cart-orders`. Nothing here is built yet.**
+This is the next step after [COMMERCE.md](COMMERCE.md)'s stage 1: the shop stops ending
+in a WhatsApp message and starts taking orders itself. The order is: accounts, then
+cart, then orders, then payment, then shipping, returns and chat. Each one is a module
+that ships *dark* behind a switch, so `main` can take it without the live shop changing.
+
+---
+
+## 0. What the shop is today (so nothing here breaks it)
+
+| Piece | Today |
+|---|---|
+| Frontend | React 19 + Vite 7 on Vercel. The catalogue is **baked at build time** into `/catalogue/*.json`, and every dashboard save triggers a rebuild. |
+| Backend | FastAPI + SQLAlchemy 2 + Alembic (7 migrations) as a Vercel serverless function. Supabase Postgres + Storage. |
+| Auth | One admin login (env vars), JWT bearer token in `localStorage`, lockout in `login_attempts`. **No users table.** CORS has `allow_credentials=False`. |
+| Buying | Order button and **My list** both open WhatsApp. My list lives in `localStorage` (`listStore.js`, rules in `list.js`, max 15 plants, max 9 each). The `/order?p=` page shows a list's photos. |
+| Money | Paise as integers (`price_minor`), `availability` = `in_stock` / `ask` / `sold_out`. No stock count, no sizes. |
+| Rules that must survive | A plant's slug never changes (printed QR labels). The plant page stands on its own, mobile-first, fast on poor networks, **no login to read**. New top-level routes go into `RESERVED_SLUGS`. |
+
+## 1. The rules for this work
+
+1. **Reading stays free.** Nobody is asked to sign in to look at a plant or build a cart.
+   Sign-in is asked for at checkout, and for order history and addresses.
+2. **Every module ships dark.** `ACCOUNTS_ENABLED` / `CHECKOUT_ENABLED` on the server decide
+   whether the routes are registered at all; `VITE_ACCOUNTS_ENABLED` at build time keeps
+   the code out of the bundle. Same rule as COMMERCE.md §4.
+3. **The server decides the price.** The cart and checkout re-read prices and stock from
+   the database. The baked catalogue and the phone's copy are only for display.
+4. **Providers sit behind an interface.** Email, phone OTP, payments and shipping each
+   have a `console`/`none` implementation for local testing and a real one switched by an
+   env var. Moving from free to paid is a config change, not a rewrite.
+5. **Money stays in paise.** Order lines copy the name, photo and price at the moment of
+   ordering, so editing a plant never rewrites an old order.
+6. **Every state change is recorded.** Orders, payments and refunds keep an event log;
+   webhooks are stored before they are acted on, and acted on once.
+7. **Each module lands with tests**, in the existing `backend/tests` and `node --test`
+   style, and CI stays green.
+
+## 2. Costs — what is free and what is not
+
+| Need | Pick | Cost | Notes |
+|---|---|---|---|
+| Continue with Google | Google Identity Services (ID-token flow) | **Free** | No per-login charge. Needs a Google Cloud project and an OAuth consent screen. Only `openid email profile` are asked for, which needs no Google security review. |
+| Email OTP | Resend, later Amazon SES | **Free** to start | Resend free is 3,000/month, 100/day. SES is about $0.10 per 1,000 after that. Needs SPF/DKIM records on `stomatalworld.app`. |
+| Phone OTP | **WhatsApp authentication template** (Meta Cloud API) | about ₹0.12 per code | No DLT registration, the customer already talks to the shop there, and it costs about half as much as SMS. Needs Meta Business verification and an approved template. |
+| Phone OTP fallback | MSG91 SMS | about ₹0.18–0.25 per SMS + GST | Needs **TRAI DLT registration** (entity, sender ID, template) first: one to three weeks of paperwork. Firebase phone auth avoids DLT but costs about $0.07 per SMS in India, after 10 free a day. |
+| Local testing of all of it | `console` provider | **Free** | The code is printed in the backend terminal. Nothing needs signing up for before we start. |
+| Payments | Razorpay Standard Checkout | No setup fee; 2% + GST per payment | Test mode works without KYC. Live mode needs KYC plus live terms, privacy, refund and shipping pages, which the site already has. |
+| Hosting | Vercel Pro, Supabase Pro | about $20 + $25 a month | **Required before real payments**: Vercel Hobby forbids commercial use, and Supabase free pauses after a week of no traffic (COMMERCE.md §5). Not needed for building and testing. |
+
+Prices change; check the providers' own pages before budgeting:
+[Identity Platform pricing](https://cloud.google.com/identity-platform/pricing),
+[WhatsApp pricing](https://developers.facebook.com/docs/whatsapp/pricing),
+[Resend pricing](https://resend.com/pricing),
+[Razorpay pricing](https://razorpay.com/pricing).
+
+## 3. Architecture decisions
+
+**Customer auth is separate from the admin login.** The admin login stays exactly as it
+is. Customers get their own token type (`"typ": "customer"`) so an admin token can never
+be used as a customer one, or the other way round.
+
+**Sessions.** A 15-minute access token sent as a bearer header, as the admin one is today,
+plus a 30-day refresh session stored *hashed* in `user_sessions`, so a lost phone can be
+signed out from another device. The refresh token goes in an `HttpOnly; Secure;
+SameSite=Lax` cookie. For that cookie to work in Safari, the API should answer from
+**`api.stomatalworld.app`** (the same site as the shop) instead of
+`stomatalworld-api.vercel.app`, and CORS must allow credentials for the shop's origins
+only. Until the custom domain exists, local dev runs on `localhost` with the same cookie.
+
+**Google sign-in.** The browser loads Google's button, gets a signed ID token and posts it
+to `POST /api/v1/account/auth/google`. The server checks the signature against Google's
+public keys (PyJWT's `PyJWKClient`, already installed), the audience (our client ID),
+the issuer and `email_verified`. A Google email that matches an existing verified email
+signs in to that account; it never creates a second one.
+
+**OTP.** A six-digit code, stored as an HMAC (`OTP_HASH_KEY`), valid 10 minutes, 5 tries,
+one resend per 60 seconds, plus limits per destination and per IP per hour, counted in
+the database for the same reason `login_attempts` is (serverless instances forget).
+The "send code" answer is the same whether or not an account exists.
+
+**Phone is required before the first order**, because couriers need it. Email is
+required too, for receipts. Whichever one the customer signs in with, the other is asked
+for and verified once.
+
+**The CSP must change.** `vercel.json` allows scripts only from `'self'`. Google's button
+needs `https://accounts.google.com/gsi/client` in `script-src`, `frame-src` and
+`style-src`; Razorpay later needs `https://checkout.razorpay.com` and `api.razorpay.com`.
+
+**Cart.** A guest's cart lives on the phone, exactly where My list lives now; My list
+*becomes* the cart (same store, same limits, same rules file). At sign-in the phone's
+cart is merged into the server cart (adding counts, capped at the limits). After that the
+server cart is the truth and the phone keeps a copy for speed.
+
+**Stock.** Rare plants are often one of one. When stock is tracked, a checkout *reserves*
+it for 15 minutes; the reservation is turned into a sale when payment succeeds, or
+released by a scheduled job (Vercel Cron) when it does not.
+
+## 4. Tables
+
+New migrations start at `0008`. Postgres is the target; anything that needs Postgres
+(partial unique indexes, `citext`) must still run on SQLite for the test suite, or the
+tests move to Postgres.
+
+### Accounts (module 1)
+
+| Table | Columns | Why |
+|---|---|---|
+| `users` | `id`, `public_id` (random, used in URLs and tokens), `name`, `email` (unique, lowercased, nullable), `email_verified_at`, `phone_e164` (unique, nullable, `+91…`), `phone_verified_at`, `avatar_url`, `status` (`active` / `blocked` / `deleted`), `marketing_opt_in`, `created_at`, `updated_at`, `last_login_at` | The customer. Nullable email and phone because a person may arrive with either one first. |
+| `user_identities` | `id`, `user_id`, `provider` (`google`, later `apple`), `provider_subject` (Google's `sub`), `email_at_provider`, `created_at`; unique (`provider`, `provider_subject`) | Keyed on Google's stable `sub`, not the email, which can change. A second provider is a row, not a migration. |
+| `user_sessions` | `id`, `user_id`, `token_hash`, `created_at`, `last_used_at`, `expires_at`, `revoked_at`, `user_agent`, `ip` | Revocable sign-ins, "sign out everywhere". |
+| `otp_challenges` | `id`, `channel` (`email` / `whatsapp` / `sms`), `destination`, `purpose` (`sign_in` / `verify_email` / `verify_phone`), `code_hash`, `attempts`, `expires_at`, `consumed_at`, `ip`, `user_id` (nullable), `created_at` | One row per code sent; also what the rate limits count. |
+| `addresses` | `id`, `user_id`, `label` (Home / Work / Other), `recipient_name`, `recipient_phone`, `line1` (door / flat no., building), `line2` (street, area), `landmark`, `city`, `district`, `state`, `pincode`, `country` (`IN`), `latitude`, `longitude` (nullable), `is_default`, `created_at`, `updated_at`, `deleted_at` | Soft-deleted, because past orders point at them. Latitude and longitude are there now so the climate check (§7) needs no migration. Pincode is checked against the delivery rules in `lib/delivery.js`, and city, district and state can be filled in from it. |
+| `user_consents` | `id`, `user_id`, `document` (`terms` / `privacy`), `version`, `accepted_at`, `ip` | India's DPDP Act 2023 needs a record of what was agreed to and when. |
+
+### Cart (module 2)
+
+| Table | Columns | Why |
+|---|---|---|
+| `plant_variants` *(decision D1)* | `id`, `plant_id`, `label` ("6-inch pot"), `sku`, `price_minor`, `original_price_minor`, `availability`, `stock_quantity` (nullable = not counted), `sort_order`, `is_default` | COMMERCE.md §2.1: sizes are the one thing expensive to add later. Every plant gets one default variant, backfilled from its current price columns, so nothing on the page changes. |
+| `carts` | `id`, `user_id` (unique), `updated_at` | One cart per customer. |
+| `cart_items` | `id`, `cart_id`, `variant_id`, `quantity`, `added_at`; unique (`cart_id`, `variant_id`) | No price stored: a cart always shows today's price. |
+| `wishlist_items` | `user_id`, `plant_id`, `added_at` | "Save for later" and "tell me when it's back in stock". |
+
+### Orders (module 3)
+
+| Table | Columns | Why |
+|---|---|---|
+| `orders` | `id`, `number` (`SW-26-000123`, for people), `user_id`, `status`, `shipping_address` (JSON copy), `subtotal_minor`, `shipping_minor`, `discount_minor`, `tax_minor`, `total_minor`, `currency`, `customer_note`, `channel` (`web` / `whatsapp`), `idempotency_key` (unique), `placed_at`, `cancelled_at`, `cancel_reason`, `created_at`, `updated_at` | The address is copied, not linked, so editing an address never changes where an old order went. |
+| `order_items` | `id`, `order_id`, `plant_id`, `variant_id`, `slug`, `name`, `variant_label`, `image_url`, `unit_price_minor`, `quantity`, `line_total_minor` | A snapshot of what was bought. |
+| `order_events` | `id`, `order_id`, `from_status`, `to_status`, `actor` (`customer` / `admin` / `system` / `webhook`), `note`, `created_at` | The timeline on the order page, and the audit trail. |
+| `stock_reservations` | `id`, `variant_id`, `order_id`, `quantity`, `expires_at`, `released_at` | Holds a one-of-one plant while someone pays. |
+
+**Order statuses:** `pending_payment` → `confirmed` → `packed` → `shipped` →
+`out_for_delivery` → `delivered`. Side exits: `cancelled` (before shipping),
+`payment_failed`, `return_requested` → `returned` / `replaced`, and `refunded`. The
+allowed moves are one table in code, tested; nothing jumps a status directly.
+
+**Order history can fill up before payments exist** *(decision D4)*. Checkout can place
+the order with `channel = whatsapp` and status `pending_confirmation`, then open WhatsApp
+with the order number. The shop confirms it in the dashboard. That keeps the way the shop
+sells today, gives the customer a real order page from day one, and gives us real data
+before Razorpay is switched on.
+
+### Payments (module 4)
+
+| Table | Columns |
+|---|---|
+| `payments` | `id`, `order_id`, `provider`, `provider_order_id`, `provider_payment_id`, `amount_minor`, `currency`, `status` (`created` / `authorized` / `captured` / `failed` / `refunded`), `method` (UPI, card…), `error_code`, `created_at`, `updated_at` |
+| `payment_events` | `id`, `provider`, `event_id` (unique), `type`, `payload` (JSON), `received_at`, `processed_at` |
+| `refunds` | `id`, `payment_id`, `amount_minor`, `status`, `provider_refund_id`, `reason`, `created_by`, `created_at` |
+
+Flow: the server creates a Razorpay order for the exact total, the browser opens
+Razorpay's own checkout (card and UPI details never reach our server), the browser
+reports success, the server **verifies the signature**, and the webhook confirms it again.
+Either one can confirm the order; the second one is a no-op.
+
+### Shipping, returns, support (modules 5–7)
+
+| Table | Columns |
+|---|---|
+| `shipments` | `id`, `order_id`, `carrier`, `awb` / tracking number, `tracking_url`, `status`, `shipped_at`, `delivered_at`, `events` (JSON) |
+| `return_requests` | `id`, `order_id`, `items` (JSON), `reason`, `photos` (JSON list of storage URLs), `status`, `resolution` (`replace` / `refund`), `created_at`, `resolved_at` — the 48-hour "damaged on arrival" promise on `/returns` |
+| `notifications` | `id`, `user_id`, `channel` (`email` / `whatsapp`), `template`, `payload`, `status`, `sent_at`, `error` — an outbox, so a failed email is retried rather than lost |
+| `conversations`, `messages` | for the in-site chat that replaces WhatsApp support later |
+
+## 5. API, new routes
+
+Under `/api/v1/account/…` (registered only with `ACCOUNTS_ENABLED`):
+
+`POST auth/google` · `POST auth/otp/send` · `POST auth/otp/verify` · `POST auth/refresh` ·
+`POST auth/logout` · `GET/PATCH me` · `POST me/verify-phone` · `POST me/verify-email` ·
+`DELETE me` (DPDP) · `GET/POST/PATCH/DELETE addresses` · `GET/PUT cart` ·
+`POST cart/merge` · `GET orders` · `GET orders/{number}` · `POST orders` (checkout,
+needs an `Idempotency-Key` header) · `POST orders/{number}/cancel`.
+
+Admin (behind the existing login): `GET /admin/orders`, `PATCH /admin/orders/{number}`
+(status, tracking), `GET /admin/customers`.
+
+Frontend routes, all added to `RESERVED_SLUGS`: `/account`, `/login`, `/cart`,
+`/checkout`, `/orders`. Check the slugs table first: a plant already at one of these
+addresses would lose its page.
+
+## 6. What we would otherwise miss
+
+- **Legal:** update `/privacy` (we now keep names, phones and addresses), `/terms`,
+  `/returns` and `/shipping`, plus a cancellation policy. Razorpay checks these pages
+  before going live. DPDP: consent records, account deletion, data export, and a named
+  grievance contact.
+- **GST:** live plants (HSN 0602) are GST-exempt, pots and decor are not. A plant sold
+  "with white decor pot" needs a decision from the accountant. Invoices need a GSTIN once
+  registered.
+- **Cash on delivery:** common in India, risky for live plants (refused parcels die in
+  transit). Decide yes, no, or only on small orders.
+- **Shipping partner:** Shiprocket or Delhivery for pincode serviceability, rates, AWB
+  and tracking webhooks. The delivery estimate in `lib/delivery.js` becomes a fallback.
+- **Admin:** an Orders tab (list, status, tracking, refund), a Customers tab, stock counts
+  on the plant form, and later staff accounts with roles instead of one shared password.
+- **Abuse:** OTP flooding costs money per message. Per-number, per-IP and global daily
+  caps, and Cloudflare Turnstile (free) on "send code" if it is abused.
+- **Environments:** a second Supabase project for development and Vercel *Preview*
+  deployments. Today a preview of the backend would use production's database.
+- **Email deliverability:** SPF, DKIM and DMARC records for `stomatalworld.app`, and a
+  `hello@` mailbox that is read.
+- **Jobs on serverless:** Vercel Cron for releasing stock reservations, expiring unpaid
+  orders and retrying the notification outbox.
+- **Monitoring:** Sentry (free tier) on both ends; an alert when a webhook fails.
+- **Catalogue rebuilds:** stock changes from orders must not trigger a rebuild for every
+  sale; the baked catalogue shows availability, the cart and checkout check live stock.
+- **Messages to the customer:** order placed, confirmed, shipped (with tracking), out for
+  delivery, delivered, refund issued. One template list, sent by email and WhatsApp.
+
+## 7. What makes it more than another plant shop
+
+The plant page is a reference page that happens to sell, and the ideas below keep it that
+way. They are listed so the tables leave room for them; none of them is in V1.
+
+1. **"Will it thrive at your address?"** (V1.1, the next thing after V1 is stable.) From
+   the saved address's pincode: temperature, humidity and rainfall from Open-Meteo (free,
+   no key), groundwater TDS from the Central Ground Water Board's district data, plus a
+   question or two about the spot (balcony facing, AC room). The plant page shows a fit
+   score, and the cart warns before someone buys a Calathea for a 42 °C terrace.
+2. **The photo of your actual plant.** Every plant photo says *Reference image* today.
+   Before dispatch, the shop uploads a photo of the exact plant being sent; the order page
+   shows it, and the customer can approve or ask for another.
+3. **Care that follows the weather.** Each delivered plant goes into the customer's
+   "My plants", with a care calendar that shifts with the local forecast ("41 °C in Chennai
+   tomorrow: move your Calathea out of the afternoon sun"). This is how "Lifetime plant
+   care support" becomes a product and not a promise.
+4. **Damaged-on-arrival claims in two taps.** Photos and the claim straight from the order
+   page, inside the 48 hours the returns policy promises.
+5. **Scan in the shop, check out on the phone.** The QR label on the shelf adds the plant to
+   the cart, for pickup or delivery.
+6. **Gift a plant** to another address, with the care card printed in the box.
+
+## 8. Modules and to-do
+
+Each module is built by one agent at a time on this branch, reviewed and tested before
+the next one starts. Nothing is pushed or merged to `main` without asking, because a push
+to `main` deploys the live shop.
+
+**M0 — Foundations**
+- [x] Branch `guhan/accounts-cart-orders`
+- [x] `backend/.env`, `frontend/.env.local` (local, ignored by git) and the new keys in both `.env.example` files
+- [x] Settings in `app/core/config.py` for every new key, with production checks (no `console` provider, `OTP_HASH_KEY` set, Google client ID set)
+- [x] Provider interfaces: `EmailSender`, `PhoneOtpSender`, `PaymentProvider` with `console` / `none` implementations
+- [ ] Decide the dev database: SQLite for speed, plus a free dev Supabase project for checking migrations on Postgres
+
+**M1 — Accounts (backend)**
+- [ ] Migrations `0008`+: `users`, `user_identities`, `user_sessions`, `otp_challenges`, `addresses`, `user_consents`
+- [ ] Google ID-token verification, OTP send and verify with rate limits, refresh sessions, sign out
+- [ ] Profile, verify phone and email, addresses CRUD with pincode checks, delete account
+- [ ] Reserve the new routes in `RESERVED_SLUGS`; tests for each endpoint, both switch states
+
+**M2 — Accounts (frontend)**
+- [ ] Sign-in sheet: Continue with Google, or email / phone with a code
+- [ ] `/account`: name, email, phone (with verify), addresses (door no., building, street, landmark, city, state, pincode)
+- [ ] CSP changes in `vercel.json` for Google; code-split behind `VITE_ACCOUNTS_ENABLED`
+
+**M3 — Cart**
+- [ ] `plant_variants` with one default per plant, backfilled (if D1 is yes)
+- [ ] Turn My list into the cart; server cart, merge at sign-in, live price and stock check
+- [ ] `/cart` page; keep "Send on WhatsApp" working for guests
+
+**M4 — Orders without payment**
+- [ ] `orders`, `order_items`, `order_events`, status table with tests
+- [ ] Checkout: address, review, place order (`channel = whatsapp`, D4), idempotency
+- [ ] `/orders` and order page with the status timeline; customer cancel before packing
+- [ ] Admin Orders tab
+
+**M5 — Payments**
+- [ ] Razorpay test mode: create order, checkout, signature check, webhook, idempotent confirm
+- [ ] Stock reservations and the expiry cron; refunds from the dashboard
+- [ ] CSP for Razorpay; Vercel Pro and Supabase Pro before live keys
+
+**M6 — Shipping, cancellation, returns**
+- [ ] Shipments with tracking, courier integration
+- [ ] Return / damaged-on-arrival requests with photos; refund or replace
+
+**M7 — Notifications** — outbox, email and WhatsApp templates for every status
+
+**M8 — Chat** — conversations and messages in the site, replacing WhatsApp support
+
+**V1.1 — Climate fit** — §7.1
+
+## 9. Decisions needed before M1 starts
+
+| # | Question | Recommendation |
+|---|---|---|
+| D1 | Pot sizes: one price per plant, or several? | Add `plant_variants` now with one default each. Cheap now, a painful migration later. |
+| D2 | Phone OTP channel | WhatsApp authentication template, with `console` until Meta approves it. SMS (MSG91 + DLT) only if WhatsApp delivery proves poor. |
+| D3 | Stock: counted, or in stock / ask / sold out? | Count it, optionally per variant (null = not counted), because rare plants are one of one. |
+| D4 | Place orders before payments exist? | Yes, as `pending_confirmation` orders handed to WhatsApp, so order history works from M4. |
+| D5 | Cash on delivery? | Not at launch. |
+| D6 | API on `api.stomatalworld.app`? | Yes, before M2 ships, so the sign-in cookie works in Safari. |
+| D7 | Development database | A free second Supabase project, `stomatalworld-dev`, plus SQLite for the test suite. |
