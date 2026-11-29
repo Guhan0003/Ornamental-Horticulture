@@ -256,7 +256,7 @@ to `main` deploys the live shop.
 - [x] Profile, verify phone and email, addresses CRUD with pincode checks, delete account
 - [x] Reserve the new routes in `RESERVED_SLUGS`; tests for each endpoint, both switch states
 
-*Notes:* `0008` is checked against the models by autogenerate's own comparison, on SQLite only so far (it has not been run on Postgres).
+*Notes:* `0008` is checked against the models by autogenerate's own comparison. On 2026-11-29 it was also run on PostgreSQL 16 (up, down to 0007, down to base, up again) with no differences from the models, and every sign-in, profile and address flow was run end to end there.
 The five customer addresses are in `RESERVED_SLUGS`, and every endpoint is tested with accounts on and off.
 Real senders are built: Resend for email, WhatsApp Cloud API and MSG91 for phone codes. Amazon SES is not, because it needs boto3.
 
