@@ -36,18 +36,34 @@
          src/data/contact.js, since a crawler cannot run the page to read the one
          saved in Settings; if it ever changes for good, change it in both places. -->
     <script type="application/ld+json">
-      {
-        "@context": "https://schema.org",
-        "@type": "Organization",
-        "name": "StomatalWorld",
-        "alternateName": ["Stomatal World", "StomatalWorld Plants", "stomatalworld.app"],
-        "description": "StomatalWorld sells live indoor and outdoor plants. Every plant has its own page with its price, the light it needs and how to care for it.",
-        "url": "https://www.stomatalworld.app/",
-        "logo": "https://www.stomatalworld.app/favicon-512.png",
-        "image": "https://www.stomatalworld.app/og-image.png",
-        "sameAs": ["https://www.instagram.com/stomatalworld"]
-      }
+      [
+        {
+          "@context": "https://schema.org",
+          "@type": "WebSite",
+          "name": "StomatalWorld",
+          "alternateName": ["Stomatal World", "StomatalWorld Plants"],
+          "url": "https://www.stomatalworld.app/"
+        },
+        {
+          "@context": "https://schema.org",
+          "@type": "Organization",
+          "name": "StomatalWorld",
+          "alternateName": ["Stomatal World", "StomatalWorld Plants", "stomatalworld.app"],
+          "description": "StomatalWorld sells live indoor and outdoor plants. Every plant has its own page with its price, the light it needs and how to care for it.",
+          "url": "https://www.stomatalworld.app/",
+          "logo": "https://www.stomatalworld.app/favicon-512.png",
+          "image": "https://www.stomatalworld.app/og-image.png",
+          "sameAs": ["https://www.instagram.com/stomatalworld"]
+        }
+      ]
     </script>
+    <!-- A crawler asks for /favicon.ico before it reads anything, and every route
+         here answers with the app's own HTML, so the one Google reached for was a
+         page and it showed a blank globe beside us in the results. A real file at
+         that address is served before any rewrite, which is what fixes it. It holds
+         every size from 16 up to 256, 48 and 96 among them, because that is what
+         Google asks for. -->
+    <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
