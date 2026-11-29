@@ -1,4 +1,4 @@
-# Backend — Ornamental Horticulture
+# Backend — StomatalWorld
 
 FastAPI + SQLAlchemy. Serves the public plant pages and the admin dashboard's API.
 

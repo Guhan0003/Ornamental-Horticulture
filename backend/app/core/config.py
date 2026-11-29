@@ -13,7 +13,7 @@ MIN_SECRET_KEY_LENGTH = 32
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    PROJECT_NAME: str = "Ornamental Horticulture API"
+    PROJECT_NAME: str = "StomatalWorld API"
     API_V1_PREFIX: str = "/api/v1"
     ENVIRONMENT: str = "development"
 

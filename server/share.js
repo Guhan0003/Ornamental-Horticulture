@@ -213,8 +213,9 @@ function shopBodyHtml(plants, siteUrl = DEFAULT_SITE_URL) {
 
   return `
       <h1>${SITE_NAME} — Live plants, ready to take home</h1>
-      <p>Ornamental horticulture. Every plant has its own page, with what it costs,
-      the light it wants and how to look after it. Orders go to the shop on WhatsApp.</p>
+      <p>${SITE_NAME} sells live indoor and outdoor plants. Every plant has its own
+      page, with what it costs, the light it wants and how to look after it. Orders
+      go to the shop on WhatsApp.</p>
       <h2>Our plants</h2>
       <ul>
       ${items}

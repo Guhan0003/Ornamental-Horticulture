@@ -1,4 +1,4 @@
-# Frontend — Ornamental Horticulture
+# Frontend — StomatalWorld
 
 React 19 + Vite 7 + React Router.
 

@@ -9,7 +9,7 @@
  */
 export const contact = {
   name: 'StomatalWorld',
-  tagline: 'Ornamental Horticulture',
+  tagline: 'Live plants, ready to take home',
 
   heading: 'Let’s Grow Together',
   description:

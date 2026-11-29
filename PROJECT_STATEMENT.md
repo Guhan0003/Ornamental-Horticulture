@@ -1,6 +1,6 @@
-# Project Statement — Ornamental Horticulture
+# Project Statement — StomatalWorld
 
-**By StomatalWorld**
+**Live plants, ready to take home**
 
 ## The idea
 

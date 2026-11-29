@@ -155,7 +155,7 @@ export default function PlantView({ plant }) {
         <footer className="pl-footer" data-reveal>
           <Leaf className="pl-footer__leaf" />
           <span>StomatalWorld</span>
-          <span className="pl-footer__sub">Ornamental Horticulture</span>
+          <span className="pl-footer__sub">Live plants, ready to take home</span>
           <PhotoLine
             className="pl-footer__photos"
             action={realPhotoAction(plant, `${window.location.origin}/${plant.slug}`)}

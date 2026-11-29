@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#f5f2e9" />
     <meta
       name="description"
-      content="Live plants, ready to take home. See every plant with its price and order on WhatsApp — Ornamental Horticulture by StomatalWorld."
+      content="StomatalWorld — live plants, ready to take home. See every plant with its price, what light it needs and how to care for it, and order on WhatsApp."
     />
     <!-- How the home page looks when its link is shared. A plant's own address gets
          its own version of these, written in by api/plant.js. The address here is
@@ -25,17 +25,23 @@
     <meta name="twitter:card" content="summary_large_image" />
     <!-- Who the site belongs to, for a search for the shop's name rather than for a
          plant. A plant's page gets its own Product version of this instead, written
-         in by api/plant.js, which takes this one out. `sameAs` is the Instagram
-         handle built into src/data/contact.js: a crawler cannot run the page, so it
-         can't read the one saved in Settings. If the handle ever changes for good,
-         change it in both places. -->
+         in by api/plant.js, which takes this one out.
+
+         The name is written as one word and searched for as two about as often, and
+         "stomatal" alone belongs to a biology lesson — a search for it answers with
+         leaf pores, not with us. The other spellings are named here so a search
+         engine can learn they are all this shop. `sameAs` matters for the same
+         reason: the Instagram account is where the name is already known, and it is
+         what ties this site to it. The handle is the one built into
+         src/data/contact.js, since a crawler cannot run the page to read the one
+         saved in Settings; if it ever changes for good, change it in both places. -->
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
         "@type": "Organization",
         "name": "StomatalWorld",
-        "alternateName": "Stomatal World",
-        "description": "Ornamental horticulture: live indoor and outdoor plants, with a page for every plant.",
+        "alternateName": ["Stomatal World", "StomatalWorld Plants", "stomatalworld.app"],
+        "description": "StomatalWorld sells live indoor and outdoor plants. Every plant has its own page with its price, the light it needs and how to care for it.",
         "url": "https://www.stomatalworld.app/",
         "logo": "https://www.stomatalworld.app/favicon-512.png",
         "image": "https://www.stomatalworld.app/og-image.png",

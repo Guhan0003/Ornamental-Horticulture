@@ -24,7 +24,7 @@ const BASE = `<!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <title>Ornamental Horticulture — StomatalWorld</title>
+    <title>StomatalWorld — Live plants, ready to take home</title>
     <meta
       name="description"
       content="The generic site description."

@@ -1,6 +1,6 @@
-# Ornamental Horticulture
+# StomatalWorld
 
-**by StomatalWorld**
+**Live plants, ready to take home**
 
 A Wikipedia-style website for ornamental plants, and the shop front for selling them: one
 simple page per plant, a home page that lists every plant with its price, and a private
