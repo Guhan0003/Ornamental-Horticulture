@@ -1,0 +1,274 @@
+"""
+One-time codes: making them, sending them, limiting them, checking them.
+
+A code is never stored, only an HMAC of it keyed with OTP_HASH_KEY, so a copy of
+the database cannot be tried against six-digit guesses without the key as well.
+The limits are counted from the otp_challenges rows themselves, for the same
+reason login_guard counts in the database: the API runs as serverless functions,
+and a counter in memory forgets.
+"""
+
+import hashlib
+import hmac
+import math
+import secrets
+from datetime import datetime, timedelta, timezone
+
+from email_validator import EmailNotValidError, validate_email
+from fastapi import HTTPException, status
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.models.customer import OtpChallenge
+from app.services.accounts.contact import normalize_email, normalize_indian_phone
+from app.services.providers import get_email_sender, get_phone_otp_sender
+from app.services.providers.errors import DeliveryFailed
+
+# Codes per destination and per client address in any one hour. The first stops
+# one inbox or phone being flooded; the second stops one client flooding many.
+MAX_CODES_PER_DESTINATION_PER_HOUR = 5
+MAX_CODES_PER_IP_PER_HOUR = 20
+LIMIT_WINDOW = timedelta(hours=1)
+# Rows older than this hold nothing back (the limits look one hour back and a
+# code lives minutes), so they are cleared as new codes are sent.
+KEEP_ROWS_FOR = timedelta(days=1)
+
+SIGN_IN = "sign_in"
+VERIFY_EMAIL = "verify_email"
+VERIFY_PHONE = "verify_phone"
+
+# One answer for a wrong, expired, used or exhausted code, so a guesser learns
+# nothing about which.
+WRONG_CODE = "That code isn't right, or it has expired. Ask for a new one."
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _as_utc(value: datetime) -> datetime:
+    # SQLite forgets the offset, so a value read back in development is naive.
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+def normalize_destination(channel: str, destination: str) -> str:
+    """
+    The lowercased email or E.164 phone, or a 422 with a sentence the shop can show.
+
+    The email check is syntax only: whether the address really receives mail is
+    what the code itself finds out.
+    """
+    if channel == "email":
+        try:
+            validate_email(destination.strip(), check_deliverability=False)
+        except EmailNotValidError:
+            raise _unprocessable("Enter a valid email address.") from None
+        return normalize_email(destination)
+
+    phone = normalize_indian_phone(destination)
+    if phone is None:
+        raise _unprocessable("Enter a 10-digit Indian mobile number.")
+    return phone
+
+
+def stored_channel(channel: str) -> str:
+    """What carried the code: email, whatsapp or sms. The console stand-in counts as sms."""
+    if channel == "email":
+        return "email"
+    return "whatsapp" if settings.PHONE_OTP_PROVIDER == "whatsapp" else "sms"
+
+
+def send_code(
+    db: Session,
+    *,
+    purpose: str,
+    channel: str,
+    destination: str,
+    ip: str,
+    user_id: int | None = None,
+) -> int:
+    """
+    Send a fresh code to an already-normalised destination, and return the
+    seconds before another may be asked for.
+
+    The row is written only once the provider has taken the message, so a
+    failed send leaves no code behind that could be guessed at, and does not
+    count against the customer's limits either.
+    """
+    now = _now()
+    _check_limits(db, destination, ip, now)
+
+    code = _new_code()
+    carrier = stored_channel(channel)
+    try:
+        _deliver(channel, destination, code, purpose)
+    except DeliveryFailed:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="We couldn't send the code just now. Please try again.",
+        ) from None
+
+    db.add(
+        OtpChallenge(
+            channel=carrier,
+            destination=destination,
+            purpose=purpose,
+            code_hash=_hash(purpose, carrier, destination, code),
+            expires_at=now + timedelta(minutes=settings.OTP_TTL_MINUTES),
+            ip=ip[:64],
+            user_id=user_id,
+            created_at=now,
+        )
+    )
+    _forget_stale(db, now)
+    db.commit()
+    return settings.OTP_RESEND_SECONDS
+
+
+def check_code(
+    db: Session,
+    *,
+    purpose: str,
+    destination: str,
+    code: str,
+    user_id: int | None = None,
+) -> OtpChallenge:
+    """
+    The challenge this code answers, or a 400.
+
+    It is not consumed here: the caller does that in the same commit as whatever
+    the code unlocks, so a request that stops halfway (a new account without the
+    terms agreed, say) leaves the code usable for the retry.
+
+    Only the newest live code counts. Each wrong guess is written down at once,
+    and at OTP_MAX_ATTEMPTS the code is dead.
+    """
+    challenge = _newest_live(db, purpose, destination, user_id)
+    if challenge is None or challenge.attempts >= settings.OTP_MAX_ATTEMPTS:
+        raise _wrong_code()
+
+    expected = _hash(purpose, challenge.channel, destination, code.strip())
+    if not hmac.compare_digest(expected, challenge.code_hash):
+        challenge.attempts += 1
+        db.commit()
+        raise _wrong_code()
+
+    return challenge
+
+
+def consume(challenge: OtpChallenge) -> None:
+    """Mark a code used. The caller commits."""
+    challenge.consumed_at = _now()
+
+
+# ---------------------------------------------------------------- internals
+
+
+def _new_code() -> str:
+    return str(secrets.randbelow(10**settings.OTP_LENGTH)).zfill(settings.OTP_LENGTH)
+
+
+def _hash(purpose: str, channel: str, destination: str, code: str) -> str:
+    # Purpose and destination are in the message so a code sent to sign in can't
+    # be replayed to verify, or a hash copied from one row match another.
+    message = f"{purpose}:{channel}:{destination}:{code}".encode()
+    return hmac.new(settings.OTP_HASH_KEY.encode(), message, hashlib.sha256).hexdigest()
+
+
+def _newest_live(
+    db: Session, purpose: str, destination: str, user_id: int | None
+) -> OtpChallenge | None:
+    query = select(OtpChallenge).where(
+        OtpChallenge.destination == destination,
+        OtpChallenge.purpose == purpose,
+        OtpChallenge.consumed_at.is_(None),
+        OtpChallenge.expires_at > _now(),
+    )
+    if user_id is not None:
+        query = query.where(OtpChallenge.user_id == user_id)
+    return db.scalar(query.order_by(OtpChallenge.created_at.desc(), OtpChallenge.id.desc()))
+
+
+def _check_limits(db: Session, destination: str, ip: str, now: datetime) -> None:
+    """Refuse with a 429 before a code is made, if this one would be one too many."""
+    latest = db.scalar(
+        select(func.max(OtpChallenge.created_at)).where(
+            OtpChallenge.destination == destination
+        )
+    )
+    if latest is not None:
+        ready_at = _as_utc(latest) + timedelta(seconds=settings.OTP_RESEND_SECONDS)
+        if ready_at > now:
+            raise _too_many(ready_at - now)
+
+    _check_hourly(
+        db, OtpChallenge.destination == destination, MAX_CODES_PER_DESTINATION_PER_HOUR, now
+    )
+    _check_hourly(db, OtpChallenge.ip == ip[:64], MAX_CODES_PER_IP_PER_HOUR, now)
+
+
+def _check_hourly(db: Session, condition, limit: int, now: datetime) -> None:
+    count, oldest = db.execute(
+        select(func.count(), func.min(OtpChallenge.created_at)).where(
+            condition, OtpChallenge.created_at > now - LIMIT_WINDOW
+        )
+    ).one()
+    if count >= limit:
+        # The allowance comes back when the oldest code in the window ages out.
+        raise _too_many(_as_utc(oldest) + LIMIT_WINDOW - now)
+
+
+def _deliver(channel: str, destination: str, code: str, purpose: str) -> None:
+    if channel == "phone":
+        get_phone_otp_sender().send_code(destination, code)
+        return
+
+    subject = (
+        "Your StomatalWorld sign-in code"
+        if purpose == SIGN_IN
+        else "Confirm your email for StomatalWorld"
+    )
+    get_email_sender().send(destination, subject, _email_text(code))
+
+
+def _email_text(code: str) -> str:
+    minutes = settings.OTP_TTL_MINUTES
+    return (
+        "Your StomatalWorld code is:\n"
+        "\n"
+        f"{code}\n"
+        "\n"
+        f"It works for {minutes} minute{'s' if minutes != 1 else ''}.\n"
+        "\n"
+        "If you didn't ask for this, ignore this email.\n"
+    )
+
+
+def _forget_stale(db: Session, now: datetime) -> None:
+    """
+    Anyone can make this table grow by asking for codes, so rows that can no
+    longer be used or counted are cleared out as we go.
+    """
+    db.query(OtpChallenge).filter(
+        OtpChallenge.created_at < now - KEEP_ROWS_FOR
+    ).delete(synchronize_session=False)
+
+
+def _wrong_code() -> HTTPException:
+    return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=WRONG_CODE)
+
+
+def _unprocessable(message: str) -> HTTPException:
+    return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=message)
+
+
+def _too_many(wait: timedelta) -> HTTPException:
+    seconds = max(1, math.ceil(wait.total_seconds()))
+    minutes = max(1, math.ceil(seconds / 60))
+    return HTTPException(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        detail=f"Too many codes asked for. Try again in {minutes} "
+        f"minute{'s' if minutes != 1 else ''}.",
+        headers={"Retry-After": str(seconds)},
+    )
