@@ -1,10 +1,10 @@
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, BackgroundTasks, Response
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.deps import CurrentUser, DbSession
 from app.api.v1.caching import cache_at_the_edge
 from app.schemas.settings import SiteSettingsRead, SiteSettingsUpdate
-from app.services import site_settings
+from app.services import rebuild, site_settings
 
 router = APIRouter()
 
@@ -30,6 +30,18 @@ def get_settings(db: DbSession, response: Response, fresh: bool = False):
 
 
 @router.put("", response_model=SiteSettingsRead, response_model_exclude_none=True)
-def save_settings(update: SiteSettingsUpdate, db: DbSession, user: CurrentUser):
-    """Admin only. Replaces all of it, so the page always sends the whole form."""
-    return site_settings.save(db, update)
+def save_settings(
+    update: SiteSettingsUpdate,
+    db: DbSession,
+    user: CurrentUser,
+    background: BackgroundTasks,
+):
+    """
+    Admin only. Replaces all of it, so the page always sends the whole form.
+
+    These are baked into the shop with the catalogue, so a new number only
+    reaches customers once the shop has rebuilt.
+    """
+    saved = site_settings.save(db, update)
+    background.add_task(rebuild.request_rebuild, "saving the contact details")
+    return saved

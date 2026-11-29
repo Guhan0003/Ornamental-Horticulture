@@ -26,44 +26,33 @@ const {
   requestOrigin,
   shopBodyHtml,
 } = require('../server/share.js')
+const { readPage, readPlants } = require('../server/catalogue.js')
 
 const API_URL = (process.env.API_URL || DEFAULT_API_URL).replace(/\/$/, '')
 const SITE_URL = (process.env.SITE_URL || DEFAULT_SITE_URL).replace(/\/$/, '')
 
-// "bot" is in the name so the API never mistakes this for a person (see api/plant.js).
-const USER_AGENT = 'StomatalWorld-share-bot/1.0'
-const TIMEOUT = 8000
-
 module.exports = async function handler(req, res) {
   res.setHeader('Content-Type', 'text/html; charset=utf-8')
 
+  const origin = requestOrigin(req.headers, SITE_URL)
+
   let html
   try {
-    const page = await fetch(`${requestOrigin(req.headers, SITE_URL)}/index.html`, {
-      headers: { 'user-agent': USER_AGENT },
-      signal: AbortSignal.timeout(TIMEOUT),
-    })
-    if (!page.ok) throw new Error(`index.html answered ${page.status}`)
-    html = await page.text()
+    html = await readPage(origin)
   } catch (error) {
     console.error('home: could not read the page', error)
     res.status(502).send('This page could not be loaded. Please try again.')
     return
   }
 
-  try {
-    const response = await fetch(`${API_URL}/api/v1/plants`, {
-      headers: { accept: 'application/json', 'user-agent': USER_AGENT },
-      signal: AbortSignal.timeout(TIMEOUT),
-    })
-    if (!response.ok) throw new Error(`the API answered ${response.status}`)
-
-    const plants = await response.json()
-    res.status(200).send(injectBody(html, shopBodyHtml(plants, SITE_URL)))
-  } catch (error) {
+  const { data: plants } = await readPlants(origin, API_URL)
+  if (!plants) {
     // The page's own tags still describe the shop, and a browser would fill the
-    // rest in, so a sleeping API costs the crawler the plant list and nothing more.
-    console.error('home: could not read the plants', error)
+    // rest in, so this costs the crawler the plant list and nothing more.
+    console.error('home: could not read the plants')
     res.status(200).send(html)
+    return
   }
+
+  res.status(200).send(injectBody(html, shopBodyHtml(plants, SITE_URL)))
 }

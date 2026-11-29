@@ -1,13 +1,23 @@
-fastapi>=0.115
-uvicorn[standard]>=0.32
-sqlalchemy>=2.0
-pydantic>=2.9
-pydantic-settings>=2.6
-email-validator>=2.2
-python-multipart>=0.0.12
-bcrypt>=4.2
-pyjwt>=2.9
-alembic>=1.14
-pillow>=11.0
-httpx>=0.28
-psycopg[binary]>=3.2
+# Pinned exactly, not floated with `>=`.
+#
+# Vercel installs these fresh on every deploy. With `>=` a deploy six months
+# from now pulls whatever is newest and can break the live shop with no code
+# change on our side — a redeploy to change one price would be enough. These are
+# the versions the test suite is green against.
+#
+# To move up: change a version here, run `pytest` in this folder, and only then
+# commit. Check the release notes for fastapi, sqlalchemy and pydantic first;
+# the rest are quiet.
+fastapi==0.165.0
+uvicorn[standard]==0.54.0
+sqlalchemy==2.1.9
+pydantic==2.14.4
+pydantic-settings==2.16.3
+email-validator==2.4.0
+python-multipart==0.0.34
+bcrypt==5.0.0
+pyjwt==2.15.1
+alembic==1.20.1
+pillow==13.0.0
+httpx==0.29.0
+psycopg[binary]==3.3.9

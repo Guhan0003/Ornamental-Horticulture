@@ -91,6 +91,39 @@ const body = (data) => JSON.stringify(data)
  */
 export const imageSrc = (url) => (!url || /^https?:\/\//.test(url) ? url : `${BASE_URL}${url}`)
 
+/* ---------------- the baked catalogue ---------------- */
+
+/**
+ * Where the shop reads its plants from: files that ship with the site, written
+ * at build time by scripts/build-catalogue.js.
+ *
+ * These come off the CDN next to whoever is asking, with no server and no
+ * database in the way — so a QR scan never waits for the API in Sydney to wake
+ * up, and never shows a price that was changed an hour ago. The only way they
+ * change is a new build, and every save in the dashboard asks for one.
+ *
+ * Each file is the same JSON the matching API address returned, so everything
+ * downstream of here is unchanged.
+ */
+const CATALOGUE = '/catalogue'
+
+async function baked(path) {
+  const response = await fetch(`${CATALOGUE}${path}`, { headers: { accept: 'application/json' } })
+  if (!response.ok) throw new ApiError(response.status, `${path} is not in the catalogue`)
+  return response.json()
+}
+
+/**
+ * Read the baked file; if it is not there, ask the API instead.
+ *
+ * Two cases need that. In development nothing is baked at all, so the shop runs
+ * against a live API as it always did. And in production a file that is somehow
+ * missing degrades to the slower, older path rather than to a broken page — the
+ * API stays the authority, so a plant that genuinely does not exist still comes
+ * back as a 404 from it.
+ */
+const bakedOr = (path, ask) => baked(path).catch(() => request(ask))
+
 /* ---------------- public ---------------- */
 
 /**
@@ -103,9 +136,10 @@ const visited = new Map()
 /**
  * One plant, with everything its page needs.
  *
- * Visitors get a copy the CDN keeps for a minute, which is what makes a QR scan
- * open quickly. The dashboard's editor passes `fresh` so that it always works on
- * what was last saved, never on a copy from a minute ago.
+ * Read from the plant's own baked file, so a QR scan opens on a single small
+ * file off the nearest CDN. The dashboard's editor passes `fresh` to go to the
+ * API instead, because it must work on what was last saved rather than on what
+ * the last build baked.
  */
 export function getPlant(slug, { fresh = false } = {}) {
   if (!fresh) {
@@ -113,7 +147,12 @@ export function getPlant(slug, { fresh = false } = {}) {
     if (cached) return Promise.resolve(cached)
   }
 
-  return request(`/plants/${encodeURIComponent(slug)}${fresh ? '?fresh=1' : ''}`).then((plant) => {
+  const name = encodeURIComponent(slug)
+  const load = fresh
+    ? request(`/plants/${name}?fresh=1`)
+    : bakedOr(`/plants/${name}.json`, `/plants/${name}`)
+
+  return load.then((plant) => {
     visited.set(slug, plant)
     return plant
   })
@@ -133,9 +172,9 @@ export function prefetchPlant(slug) {
   if (link?.saveData || /2g/.test(link?.effectiveType ?? '')) return
 
   // Fetching a plant is not counted as a view (a page counts itself when it is
-  // shown, see recordView), so nothing needs marking, and with no special header
-  // the browser does not have to ask the server's permission first either.
-  request(`/plants/${encodeURIComponent(slug)}`)
+  // shown, see recordView), so nothing needs marking.
+  const name = encodeURIComponent(slug)
+  bakedOr(`/plants/${name}.json`, `/plants/${name}`)
     .then((plant) => visited.set(slug, plant))
     .catch(() => {})
 }
@@ -162,6 +201,21 @@ function beacon(path) {
 /** Count one press of a plant's WhatsApp order button. */
 export const recordTap = (slug) => beacon(`/plants/${encodeURIComponent(slug)}/tap`)
 
+/**
+ * Count a whole "My list" as sent: one tap for each plant in it.
+ *
+ * One request, not one per plant. Sending a ten-plant list used to fire ten
+ * beacons in the same moment the customer left for WhatsApp, which is the worst
+ * moment to be waking the server ten times over. The plants go in the address in
+ * the same shape as the order link, because a beacon with a body has to declare
+ * a content type and that costs a permission round trip.
+ */
+export function recordTaps(slugs) {
+  const wanted = slugs.filter(Boolean)
+  if (wanted.length === 0) return
+  beacon(`/plants/taps?p=${wanted.map(encodeURIComponent).join(',')}`)
+}
+
 // Plants already counted during this page's life, so shuffling back and forth
 // between pages in one visit is one scan, as it was when scans were counted by
 // fetching the data (which a visit did once per plant).
@@ -183,21 +237,23 @@ export function recordView(slug) {
 /**
  * Every plant, A–Z, as small summaries.
  *
- * Visitors get a copy the CDN keeps for a minute, which is what makes the shop
- * open quickly. The dashboard passes `fresh` so that what has just been saved is
- * never hidden behind it.
+ * The baked index, so the shop opens without waiting on a server. The dashboard
+ * passes `fresh` to go to the API, so what has just been saved is never hidden
+ * behind what the last build baked.
  */
-export const listPlants = ({ fresh = false } = {}) => request(fresh ? '/plants?fresh=1' : '/plants')
+export const listPlants = ({ fresh = false } = {}) =>
+  fresh ? request('/plants?fresh=1') : bakedOr('/index.json', '/plants')
 
 /**
  * The contact details the owner has saved in the dashboard. Public, because every
  * page builds its call and WhatsApp buttons from them. Anything never saved is left
  * out, and the site keeps the details built into it for those.
  *
- * Kept at the CDN like the list; the dashboard passes `fresh` so it shows what was
+ * Baked with the catalogue; the dashboard passes `fresh` so it shows what was
  * last saved.
  */
-export const getSettings = ({ fresh = false } = {}) => request(fresh ? '/settings?fresh=1' : '/settings')
+export const getSettings = ({ fresh = false } = {}) =>
+  fresh ? request('/settings?fresh=1') : bakedOr('/settings.json', '/settings')
 
 /* ---------------- auth ---------------- */
 

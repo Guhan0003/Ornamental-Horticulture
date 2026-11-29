@@ -53,6 +53,12 @@ class Settings(BaseSettings):
     IMAGE_MAX_DIMENSION: int = 1600
     IMAGE_QUALITY: int = 80
 
+    # The shop bakes its plants in at build time rather than fetching them, so a
+    # save here has to ask it to rebuild. This is a Vercel deploy hook, from the
+    # frontend project's Settings -> Git -> Deploy Hooks. Unset locally, where
+    # there is nothing to rebuild. See app/services/rebuild.py.
+    VERCEL_DEPLOY_HOOK_URL: str = ""
+
     # Origins allowed to call this API (the shop, plus local dev).
     # Override with a JSON list to add another domain without a code change.
     CORS_ORIGINS: list[str] = [

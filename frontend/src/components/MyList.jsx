@@ -128,8 +128,11 @@ export default function MyList() {
 
   // The same moment the chat opens, count each plant as asked about, so the
   // dashboard's WhatsApp taps include plants that were sent as part of a list.
+  // One request for the whole list, not one per plant.
   function sent() {
-    items.filter((item) => item.availability !== 'sold_out').forEach((item) => api.recordTap(item.slug))
+    api.recordTaps(
+      items.filter((item) => item.availability !== 'sold_out').map((item) => item.slug),
+    )
   }
 
   function clear() {

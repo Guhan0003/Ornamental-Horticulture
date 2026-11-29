@@ -11,6 +11,7 @@ anything that goes wrong is logged and swallowed rather than shown to anyone.
 """
 
 import logging
+import re
 from datetime import date, timedelta
 
 from sqlalchemy import func
@@ -20,6 +21,32 @@ from sqlalchemy.orm import Session
 from app.models.plant_tap import PlantTap
 
 logger = logging.getLogger(__name__)
+
+# A plant's address, and the most a "My list" message can name. Keep in step with
+# MAX_ITEMS in frontend/src/lib/list.js and MAX_ORDER_PLANTS in server/share.js.
+_SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+MAX_LIST_PLANTS = 15
+
+
+def parse_slugs(text: str) -> list[str]:
+    """
+    The plants a sent list names: `?p=philodendron-birkin,neon-pothos`.
+
+    The same reading as the order link the message itself carries, minus the
+    quantities, which a tap has no use for — asking about two of a plant is
+    still one plant asked about. Nothing in it is trusted: anything that is not
+    a plant's address is skipped, a plant named twice counts once, and it stops
+    at the most a list can hold.
+    """
+    seen: dict[str, None] = {}
+    for part in str(text or "").split(","):
+        slug = part.strip().lower()
+        if not _SLUG.fullmatch(slug) or len(slug) > 160 or slug in seen:
+            continue
+        seen[slug] = None
+        if len(seen) == MAX_LIST_PLANTS:
+            break
+    return list(seen)
 
 
 def record_tap(db: Session, slug: str, day: date | None = None) -> None:

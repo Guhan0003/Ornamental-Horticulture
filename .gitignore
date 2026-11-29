@@ -29,3 +29,6 @@ backend/backups/
 .vscode/
 .idea/
 .claude/
+
+# Baked at build time from the API (frontend/scripts/build-catalogue.js)
+frontend/public/catalogue/

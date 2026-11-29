@@ -51,9 +51,14 @@ def create_app() -> FastAPI:
         # Preview deployments get a fresh hostname each push, so they are
         # matched by pattern rather than listed.
         allow_origin_regex=settings.CORS_ORIGIN_REGEX or None,
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        # No cookies anywhere: the dashboard signs in with a bearer token it
+        # keeps itself. Asking for credentialed requests widened what a browser
+        # would be willing to send here for nothing in return.
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+        # The only two the site ever sets. A photo upload sends multipart, whose
+        # content type the browser counts as simple and does not ask about.
+        allow_headers=["Authorization", "Content-Type"],
     )
 
     app.include_router(api_router, prefix=settings.API_V1_PREFIX)

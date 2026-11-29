@@ -5,10 +5,10 @@ The point is to find out which printed labels actually get scanned — which
 shelf earns its QR code and which one nobody looks at twice.
 
 Two things shape how this is written. It must not slow the page down: the
-whole product is someone on a shop's Wi-Fi, and an analytics write has no
-business sitting between them and the plant, so the counting happens after
-the response has gone out. And it must not lie: crawlers hit these pages too,
-and a number inflated by bots is worse than no number at all.
+whole product is someone on a shop's Wi-Fi. That is already true without any
+effort here, because the page sends this as a beacon and never waits for the
+answer. And it must not lie: crawlers hit these pages too, and a number
+inflated by bots is worse than no number at all.
 """
 
 import logging
@@ -19,7 +19,6 @@ from sqlalchemy import func
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.db.session import SessionLocal
 from app.models.plant_view import PlantView
 
 logger = logging.getLogger(__name__)
@@ -38,26 +37,27 @@ def looks_like_a_person(user_agent: str) -> bool:
     return bool(user_agent) and not _BOT.search(user_agent)
 
 
-def record_view(slug: str, user_agent: str = "", today: date | None = None) -> None:
+def record_view(db: Session, slug: str, day: date | None = None) -> None:
     """
-    Add one to a plant's count for today.
+    Add one to a plant's count for today. Never raises.
 
-    Runs after the response, in its own session, because the request's own
-    session is closed by then. Analytics must never be the reason a page
-    fails, so anything that goes wrong here is logged and swallowed.
+    Uses the request's own session, like record_tap. It used to open a second
+    one in a background task, from when a view was counted by the request that
+    fetched a plant's data and a visitor really was waiting on it. The page now
+    sends this as a beacon of its own and waits for nothing, so the extra
+    session bought no speed and cost a second connection through the pooler on
+    every scan.
+
+    Analytics must never be the reason a page fails, so anything that goes
+    wrong is logged and swallowed — a missing table on the day the code ships
+    ahead of its migration included.
     """
-    if not looks_like_a_person(user_agent):
-        return
-
-    day = today or date.today()
-    db = SessionLocal()
+    day = day or date.today()
     try:
         _increment(db, slug, day)
     except SQLAlchemyError:
         db.rollback()
         logger.warning("Could not count a view of %s", slug, exc_info=True)
-    finally:
-        db.close()
 
 
 def _increment(db: Session, slug: str, day: date) -> None:
@@ -85,25 +85,36 @@ def _increment(db: Session, slug: str, day: date) -> None:
 
 
 def totals(db: Session, days: int = 30) -> dict[str, dict[str, int]]:
-    """Views per plant: all time, the last `days`, and today. Admin only."""
+    """
+    Views per plant: all time, the last `days`, and today. Admin only.
+
+    Empty, not an error, if the table is not there yet, so the dashboard still
+    lists its plants on the day the code ships ahead of its migration. The tap
+    counts beside these already behave that way.
+    """
     since = date.today() - timedelta(days=days - 1)
 
     counts: dict[str, dict[str, int]] = {}
-    for slug, total in db.query(PlantView.slug, func.sum(PlantView.views)).group_by(
-        PlantView.slug
-    ):
-        counts[slug] = {"total": int(total or 0), "recent": 0, "today": 0}
+    try:
+        for slug, total in db.query(PlantView.slug, func.sum(PlantView.views)).group_by(
+            PlantView.slug
+        ):
+            counts[slug] = {"total": int(total or 0), "recent": 0, "today": 0}
 
-    recent = (
-        db.query(PlantView.slug, func.sum(PlantView.views))
-        .filter(PlantView.day >= since)
-        .group_by(PlantView.slug)
-    )
-    for slug, total in recent:
-        counts[slug]["recent"] = int(total or 0)
+        recent = (
+            db.query(PlantView.slug, func.sum(PlantView.views))
+            .filter(PlantView.day >= since)
+            .group_by(PlantView.slug)
+        )
+        for slug, total in recent:
+            counts[slug]["recent"] = int(total or 0)
 
-    for row in db.query(PlantView).filter(PlantView.day == date.today()):
-        counts[row.slug]["today"] = row.views
+        for row in db.query(PlantView).filter(PlantView.day == date.today()):
+            counts[row.slug]["today"] = row.views
+    except SQLAlchemyError:
+        db.rollback()
+        logger.warning("Could not read view counts", exc_info=True)
+        return {}
 
     return counts
 

@@ -4,25 +4,28 @@ How the public reads are kept at the CDN, shared by the plants and the shop's se
 
 from fastapi import Response
 
-# The shop's list and a plant's data are what the pages wait for, and they live in
-# Sydney while the people reading them are mostly in India, so every visit used to
-# spend about 0.7s travelling there and back. Everyone is shown the same thing, so
-# the CDN keeps it close to them instead: for a minute, and then for an hour more it
-# hands out the old copy instantly while fetching a new one.
+# Nobody in the shop waits on these any more.
 #
-# The hour is not about freshness, it is about the server sleeping. After a few
-# quiet minutes the function in Sydney goes to sleep, and the first request to
-# wake it was measured at up to 11 seconds. Serving the old copy while it wakes in
-# the background means a visitor is never the one who waits, as long as someone
-# has opened the page in the last hour. The price is that the first visitor after
-# a quiet spell can see it as it was when the last one left, once; the next
-# visitor sees the fresh one. A change in the dashboard therefore shows up within a
-# minute when the shop is busy, and on the second visit when it is quiet.
+# They used to be what every page waited for, from a server in Sydney serving
+# people mostly in India, so they were kept at the CDN for a minute and then
+# handed out stale for an hour while the sleeping function woke up in the
+# background. That hour was the cost of never making a visitor wait eleven
+# seconds — and it was paid by customers, who could be shown, and quoted on
+# WhatsApp, a price that had been changed up to an hour earlier.
 #
-# This is safe for a plant's data only because scans are no longer counted when the
-# data is fetched. A cached answer never reaches the server, so counting there would
-# stop working; the plant page reports itself with POST /plants/{slug}/view instead,
-# which is never cached.
+# The shop now bakes its plants in at build time instead and reads files, not
+# this (frontend/scripts/build-catalogue.js), and every save asks it to rebuild
+# (app/services/rebuild.py). So a price is never stale: it changes when the
+# shop is rebuilt, about ninety seconds after it is saved.
+#
+# What still reads these:
+#   - the shop, but only if a baked file is missing — the old, slower path, kept
+#     as a way to degrade rather than break;
+#   - anything else that asks the public API.
+# The build and the dashboard both pass ?fresh=1 and are never given a copy.
+#
+# For those, "stale but instant" is still the right trade, so the numbers are
+# left as they were. They no longer decide what a customer is charged.
 EDGE_CACHE = "public, max-age=0, s-maxage=60, stale-while-revalidate=3600"
 
 
@@ -34,6 +37,12 @@ def cache_at_the_edge(response: Response, fresh: bool) -> None:
     the answer, and the cache has to keep a separate copy for each one, and one for
     a caller that sends no origin at all (a crawler, a sitemap build), or that copy
     would be handed to a browser with no permission in it.
+
+    Set here and not left to the CORS middleware, which adds nothing at all to a
+    request that carries no origin — a crawler, or the sitemap build. When there
+    is an origin the middleware appends the same header again, so the answer says
+    `Vary: Origin, Origin`. That is the same list twice and every cache reads it
+    as one field, so it is left alone rather than chased with another middleware.
     """
     response.headers["Vary"] = "Origin"
     response.headers["Cache-Control"] = "no-store" if fresh else EDGE_CACHE

@@ -9,6 +9,8 @@ there would be counting machines.
 
 from datetime import date, timedelta
 
+import sqlalchemy as sa
+
 from app.models.plant_view import PlantView
 from app.services.views import looks_like_a_person, record_view
 from tests.test_plants import plant_data
@@ -177,12 +179,51 @@ def test_history_fills_in_the_quiet_days(client, admin_headers, db_session):
     assert [d["views"] for d in history["days"]] == [0, 0, 0, 5, 0, 0, 0]
 
 
-def test_a_second_view_on_the_same_day_adds_to_the_row(db_session, monkeypatch):
+def test_a_second_view_on_the_same_day_adds_to_the_row(db_session):
     """The first view of a day creates the row; the rest add to it."""
-    monkeypatch.setattr("app.services.views.SessionLocal", lambda: db_session)
-    monkeypatch.setattr(db_session, "close", lambda: None)
-
-    record_view("peace-lily", PHONE["User-Agent"])
-    record_view("peace-lily", PHONE["User-Agent"])
+    record_view(db_session, "peace-lily")
+    record_view(db_session, "peace-lily")
 
     assert counted(db_session, "peace-lily") == 2
+
+
+def test_counting_a_view_never_raises(client, admin_headers, db_session):
+    """
+    The deploy guide runs migrations first, but a scan must not meet an error on
+    the day someone forgets — and the dashboard must still list its plants. The
+    tap counts beside these already behaved this way.
+    """
+    add(client, admin_headers)
+    PlantView.__table__.drop(db_session.get_bind())
+
+    assert scan(client).status_code == 204
+
+    rows = client.get("/api/v1/views", headers=admin_headers).json()
+    assert rows == []
+
+
+def test_a_scan_does_not_read_the_whole_plant_to_count_itself(client, admin_headers, db_session):
+    """
+    A scan asks only whether the address is a plant's, so it must not drag the
+    row back to find out: the cover, the gallery, the quick profile and the deep
+    dive are all JSON on that row, and none of them is wanted here.
+    """
+    add(client, admin_headers)
+
+    statements = []
+    engine = db_session.get_bind()
+
+    @sa.event.listens_for(engine, "before_cursor_execute")
+    def remember(conn, cursor, statement, parameters, context, executemany):
+        statements.append(" ".join(statement.split()))
+
+    try:
+        assert scan(client).status_code == 204
+    finally:
+        sa.event.remove(engine, "before_cursor_execute", remember)
+
+    reads = [s for s in statements if s.upper().startswith("SELECT")]
+    assert len(reads) == 1, statements
+    # One column off the slug's own index, not the row.
+    assert "plants.deep_dive" not in reads[0], reads[0]
+    assert "plants.id" in reads[0], reads[0]

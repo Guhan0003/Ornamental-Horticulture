@@ -10,10 +10,10 @@ from app.schemas.plant import (
     PlantUpdate,
     price_problem,
 )
-from app.services import taps
+from app.services import rebuild, taps, views
 from app.services.photos import discard_unused, photo_urls
 from app.services.related import find_related
-from app.services.views import looks_like_a_person, record_view
+from app.services.views import looks_like_a_person
 
 router = APIRouter()
 
@@ -23,6 +23,21 @@ def _get_or_404(db: DbSession, slug: str) -> Plant:
     if plant is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Plant not found")
     return plant
+
+
+def _exists_or_404(db: DbSession, slug: str) -> None:
+    """
+    Is there a plant at this address? Nothing else is read, because nothing else
+    is needed.
+
+    The two signals below arrive on every page view and every order tap, and they
+    only ask this to keep the counts from being padded by guessing addresses.
+    Loading the row would drag back four JSON blobs with it — the cover, the
+    gallery, the quick profile and the deep dive — to answer a yes or no, so this
+    asks the slug's own unique index for a single column instead.
+    """
+    if db.query(Plant.id).filter(Plant.slug == slug).first() is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Plant not found")
 
 
 @router.get("", response_model=list[PlantSummary])
@@ -57,21 +72,20 @@ def get_plant(slug: str, db: DbSession, response: Response, fresh: bool = False)
 
 
 @router.post("/{slug}/view", status_code=status.HTTP_204_NO_CONTENT)
-def count_page_view(
-    slug: str, db: DbSession, request: Request, background: BackgroundTasks
-):
+def count_page_view(slug: str, db: DbSession, request: Request):
     """
     A plant's page was shown to someone: this is a scan.
 
     Sent by the page itself once it is on screen, which is what makes a scan mean
     "a person looked at this plant" rather than "something fetched its data".
-    Quiet like the order-button tap: it answers with nothing and counts after the
-    response has gone out, so nobody on a shop's Wi-Fi waits on analytics. A plant
-    that does not exist, or a crawler, counts for nothing, so the numbers cannot be
-    padded by guessing addresses or by link previews.
+    Quiet like the order-button tap: it answers with nothing, and the page sends it
+    as a beacon and never waits for the answer, so nobody on a shop's Wi-Fi waits
+    on analytics. A plant that does not exist, or a crawler, counts for nothing, so
+    the numbers cannot be padded by guessing addresses or by link previews.
     """
-    _get_or_404(db, slug)
-    background.add_task(record_view, slug, request.headers.get("user-agent", ""))
+    _exists_or_404(db, slug)
+    if looks_like_a_person(request.headers.get("user-agent", "")):
+        views.record_view(db, slug)
 
 
 @router.post("/{slug}/tap", status_code=status.HTTP_204_NO_CONTENT)
@@ -83,13 +97,42 @@ def count_order_tap(slug: str, db: DbSession, request: Request):
     plant that does not exist, or a crawler, counts for nothing, so the numbers
     cannot be padded by guessing addresses or by link previews.
     """
-    _get_or_404(db, slug)
+    _exists_or_404(db, slug)
     if looks_like_a_person(request.headers.get("user-agent", "")):
         taps.record_tap(db, slug)
 
 
+@router.post("/taps", status_code=status.HTTP_204_NO_CONTENT)
+def count_order_taps(db: DbSession, request: Request, p: str = ""):
+    """
+    A whole "My list" was sent to the shop: one tap for each plant in it.
+
+    `?p=philodendron-birkin,neon-pothos`, the same shape as the order link in the
+    message. The plants go in the address and not in a body on purpose: a beacon
+    that sends a body has to declare a content type, and a cross-site request that
+    declares one makes the browser ask the server's permission in a separate round
+    trip first. With nothing to declare, the beacon just goes.
+
+    This replaces one request per plant. A ten-plant list was ten beacons, so ten
+    function wake-ups each doing their own two queries, fired in the same moment
+    the customer leaves for WhatsApp — the worst moment to be making the server
+    work. Now it is one request, one lookup for all of the plants, and one count
+    each. An address that is not a plant's counts for nothing, as before.
+    """
+    wanted = taps.parse_slugs(p)
+    if not wanted or not looks_like_a_person(request.headers.get("user-agent", "")):
+        return
+
+    known = {slug for (slug,) in db.query(Plant.slug).filter(Plant.slug.in_(wanted))}
+    for slug in wanted:
+        if slug in known:
+            taps.record_tap(db, slug)
+
+
 @router.post("", response_model=PlantRead, status_code=status.HTTP_201_CREATED)
-def create_plant(payload: PlantCreate, db: DbSession, user: CurrentUser):
+def create_plant(
+    payload: PlantCreate, db: DbSession, user: CurrentUser, background: BackgroundTasks
+):
     if db.query(Plant).filter(Plant.slug == payload.slug).first():
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -106,11 +149,19 @@ def create_plant(payload: PlantCreate, db: DbSession, user: CurrentUser):
     db.add(plant)
     db.commit()
     db.refresh(plant)
+
+    background.add_task(rebuild.request_rebuild, f"adding {plant.slug}")
     return plant
 
 
 @router.patch("/{slug}", response_model=PlantRead)
-def update_plant(slug: str, payload: PlantUpdate, db: DbSession, user: CurrentUser):
+def update_plant(
+    slug: str,
+    payload: PlantUpdate,
+    db: DbSession,
+    user: CurrentUser,
+    background: BackgroundTasks,
+):
     plant = _get_or_404(db, slug)
     previous_photos = photo_urls(plant)
     changes = payload.model_dump(exclude_unset=True)
@@ -135,11 +186,14 @@ def update_plant(slug: str, payload: PlantUpdate, db: DbSession, user: CurrentUs
     # only moved — from the cover into the gallery, say — is still shown, and stays.
     discard_unused(db, previous_photos - photo_urls(plant))
 
+    background.add_task(rebuild.request_rebuild, f"editing {slug}")
     return plant
 
 
 @router.delete("/{slug}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_plant(slug: str, db: DbSession, user: CurrentUser):
+def delete_plant(
+    slug: str, db: DbSession, user: CurrentUser, background: BackgroundTasks
+):
     plant = _get_or_404(db, slug)
     photos = photo_urls(plant)
 
@@ -149,3 +203,5 @@ def delete_plant(slug: str, db: DbSession, user: CurrentUser):
 
     # The row is gone either way; its photos are tidied up afterwards.
     discard_unused(db, photos)
+
+    background.add_task(rebuild.request_rebuild, f"deleting {slug}")

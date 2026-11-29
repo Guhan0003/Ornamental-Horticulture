@@ -414,6 +414,10 @@ function sitemapXml(plants, siteUrl = DEFAULT_SITE_URL) {
 module.exports = {
   DEFAULT_API_URL,
   DEFAULT_SITE_URL,
+  // Exported so the parity test can check they are the same numbers the shop
+  // uses (frontend/src/lib/orderLink.test.js).
+  MAX_ORDER_PLANTS,
+  MAX_ORDER_QTY,
   SITE_NAME,
   absoluteUrl,
   clip,

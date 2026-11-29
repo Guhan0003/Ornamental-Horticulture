@@ -205,16 +205,51 @@ Then check on a phone:
   - The address they write is `DEFAULT_SITE_URL` in `server/share.js`, and `SITE_URL`
     in the frontend project's environment variables overrides it with no deploy.
     `API_URL` does the same if the API ever moves.
-- **Speed:** the shop's plant list (`GET /api/v1/plants`) and each plant's data
-  (`GET /api/v1/plants/{slug}`, what a QR scan opens) are kept at Vercel's CDN for a minute,
-  and for an hour more they are served instantly while a fresh copy is fetched, so the
-  pages open in a fraction of a second instead of waiting on the server in Sydney, and
-  never wait for that server to wake up (it sleeps after a few quiet minutes, and waking
-  it was measured at up to 11 seconds). The cost: a change made in the dashboard shows on
-  the shop within a minute when it is busy, but when it has been quiet the first visitor
-  sees the old version once and the next visitor sees the new one, so after editing, open
-  the shop twice to check. The dashboard asks with `?fresh=1` (the list, and the plant
-  editor) and is always current.
+- **The shop does not fetch its plants — they are baked into it.** This is the most
+  important thing on this page, so it is worth reading once properly.
+
+  `frontend/scripts/build-catalogue.js` runs at the start of every build. It reads the
+  catalogue from the API and writes it into the site as plain files:
+
+  ```
+  /catalogue/index.json            every plant, for the home page
+  /catalogue/settings.json         the contact details
+  /catalogue/plants/<slug>.json    one plant, for its own page
+  ```
+
+  A visitor reads one small file from the CDN next to them. No server, no database, no
+  waking anything up — and nothing that can be out of date, because the only way those
+  files change is a new build.
+
+  **So every save has to ask for a build, and it does.** Adding, editing or deleting a
+  plant, or saving the contact details, POSTs to a Vercel deploy hook
+  (`app/services/rebuild.py`). The shop rebuilds and the change is live in about ninety
+  seconds.
+
+  **Set `VERCEL_DEPLOY_HOOK_URL` or none of this works.** Frontend project →
+  *Settings* → *Git* → *Deploy Hooks* → create one on `main`, then paste the URL into
+  the **backend** project's environment variables. With it unset the API still saves
+  happily and the shop silently stays at whatever the last build baked, which is the one
+  failure here that nothing shouts about. After setting it, change a price and watch a
+  deployment start.
+
+  **If the API is asleep or broken at build time, the build fails on purpose.** Vercel
+  keeps the previous deployment live when a build fails, so the shop stays as it was
+  rather than going out with no plants. Retry the deploy. To build without a catalogue
+  (local work), `SKIP_CATALOGUE=1 npm run build` — the shop then asks the API live, as it
+  used to.
+
+  This replaced a CDN cache that served the plant list for up to an hour after it
+  changed, which meant a customer could be shown — and could send you a WhatsApp order
+  quoting — a price you had already changed. The old instruction here was to "open the
+  shop twice to check" after editing. That is gone.
+
+- **Speed:** a QR scan opens one ~5KB file from the nearest CDN. The API's own read
+  addresses (`GET /api/v1/plants`, `GET /api/v1/plants/{slug}`, `GET /api/v1/settings`)
+  are still kept at the CDN for a minute and served stale for an hour after that, but
+  nothing a customer sees depends on them any more: they are the fallback if a baked
+  file is ever missing, plus anything else that asks the public API. The dashboard and
+  the build both pass `?fresh=1` and are never given a copy.
   - **Scans are counted by the page, not by the data request.** A request the CDN answers
     never reaches the server, so the plant page tells the server it was shown with
     `POST /api/v1/plants/{slug}/view` (a beacon, like the order-button taps), once per plant
@@ -222,6 +257,10 @@ Then check on a phone:
     a plant's data (a prefetch for the three suggestions, a link preview) is never a view.
     Never cache the `/view` or `/tap` endpoints, and do not move the counting back to
     `GET /plants/{slug}`: tests guard both.
+  - **The link previews and the sitemap read the baked files too** (`server/catalogue.js`),
+    from the deployment they are running in. So a WhatsApp card and the page it links to
+    always came out of the same build and cannot disagree about a price, and a preview
+    never waits for the API to wake up. They fall back to the API if a file is missing.
   - The list and plants answer with `Vary: Origin`, so the cache keeps one copy per website
     that asks. Keep that if the CORS settings change or another domain is added — the shop
     now asks from `www.stomatalworld.app` and the old Vercel address asks as itself, and
@@ -241,10 +280,10 @@ Then check on a phone:
   `0007`, so run `alembic upgrade head` before the code goes live, as for any schema
   change) and are served at `GET /api/v1/settings`, kept at the CDN like the plant list
   and read fresh (`?fresh=1`) by the dashboard. `frontend/src/data/contact.js` is only
-  what the site uses until something is saved, and if the server cannot be reached; if
-  the number ever changes for good, change it there too. A change reaches customers
-  within a minute or two, and when the shop has been quiet the very first visitor can
-  still see the old numbers once, so after saving, open the shop twice.
+  what the site uses until something is saved, and if the file cannot be read; if
+  the number ever changes for good, change it there too. They are baked into the shop
+  with the plants (`/catalogue/settings.json`), so saving asks for a rebuild like any
+  other change and a new number reaches customers in about ninety seconds.
 - **The order page.** A customer's *My list* message ends with one link,
   `/order?p=slug.qty,slug`, to a page that shows every plant in the order with its
   photo. Like a plant's page, it has a crawler-only function (`api/order.js`, sent there by

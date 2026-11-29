@@ -1,3 +1,3 @@
+# Everything in production, plus the test runner. Pinned for the same reason.
 -r requirements.txt
-pytest>=8.3
-httpx>=0.28
+pytest==9.2.0

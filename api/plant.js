@@ -21,30 +21,22 @@ const {
   plantMeta,
   requestOrigin,
 } = require('../server/share.js')
+const { readPage, readPlant } = require('../server/catalogue.js')
 
 const API_URL = (process.env.API_URL || DEFAULT_API_URL).replace(/\/$/, '')
 const SITE_URL = (process.env.SITE_URL || DEFAULT_SITE_URL).replace(/\/$/, '')
 
-// "bot" is in the name on purpose: the API does not count a visit from anything
-// that looks like a crawler, and this is one. Without it every link preview
-// would add a view to the plant's scan count.
-const USER_AGENT = 'StomatalWorld-share-bot/1.0'
-
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
-const TIMEOUT = 8000
 
 module.exports = async function handler(req, res) {
   const slug = String((req.query && req.query.slug) || '').toLowerCase()
   res.setHeader('Content-Type', 'text/html; charset=utf-8')
 
+  const origin = requestOrigin(req.headers, SITE_URL)
+
   let html
   try {
-    const page = await fetch(`${requestOrigin(req.headers, SITE_URL)}/index.html`, {
-      headers: { 'user-agent': USER_AGENT },
-      signal: AbortSignal.timeout(TIMEOUT),
-    })
-    if (!page.ok) throw new Error(`index.html answered ${page.status}`)
-    html = await page.text()
+    html = await readPage(origin)
   } catch (error) {
     console.error('share: could not read the page', error)
     res.status(502).send('This page could not be loaded. Please try again.')
@@ -57,28 +49,23 @@ module.exports = async function handler(req, res) {
     return
   }
 
-  try {
-    const response = await fetch(`${API_URL}/api/v1/plants/${encodeURIComponent(slug)}`, {
-      headers: { accept: 'application/json', 'user-agent': USER_AGENT },
-      signal: AbortSignal.timeout(TIMEOUT),
-    })
+  const { status, data: plant } = await readPlant(origin, API_URL, slug)
 
-    if (response.status === 404) {
-      res.status(404).send(html)
-      return
-    }
-    if (!response.ok) throw new Error(`the API answered ${response.status}`)
-
-    const plant = await response.json()
-    const meta = plantMeta(plant, { siteUrl: SITE_URL, apiUrl: API_URL })
-    // The tags say what the page is; the body says what it actually reads, so a
-    // crawler that runs no JavaScript gets the plant itself and not an empty div.
-    const page = injectMeta(html, meta, plant.snap)
-    res.status(200).send(injectBody(page, plantBodyHtml(plant, SITE_URL)))
-  } catch (error) {
-    // A generic preview is better than none, so a slow or sleeping API still
-    // gets the crawler the page.
-    console.error('share: could not read the plant', slug, error)
-    res.status(200).send(html)
+  if (status === 404) {
+    res.status(404).send(html)
+    return
   }
+  if (!plant) {
+    // A generic preview is better than none, so a missing file or a sleeping
+    // API still gets the crawler the page.
+    console.error('share: could not read the plant', slug)
+    res.status(200).send(html)
+    return
+  }
+
+  const meta = plantMeta(plant, { siteUrl: SITE_URL, apiUrl: API_URL })
+  // The tags say what the page is; the body says what it actually reads, so a
+  // crawler that runs no JavaScript gets the plant itself and not an empty div.
+  const page = injectMeta(html, meta, plant.snap)
+  res.status(200).send(injectBody(page, plantBodyHtml(plant, SITE_URL)))
 }

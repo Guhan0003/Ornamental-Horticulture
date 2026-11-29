@@ -153,3 +153,36 @@ def test_pressing_the_order_button_is_never_kept_at_the_edge(client, admin_heade
     response = client.post("/api/v1/plants/peace-lily/tap", headers=PHONE)
 
     assert "s-maxage" not in cache_control(response)
+
+
+def test_the_api_does_not_ask_for_credentialed_requests(client, admin_headers):
+    """
+    Nothing here uses cookies — the dashboard signs in with a bearer token it
+    keeps itself. Asking for credentials widened what a browser would send for
+    nothing in return, and meant every cached copy carried the permission.
+    """
+    add(client, admin_headers)
+    response = client.get("/api/v1/plants", headers={**PHONE, "Origin": SHOP})
+
+    assert "access-control-allow-credentials" not in response.headers
+    assert response.headers["access-control-allow-origin"] == SHOP
+
+
+def test_the_dashboard_can_still_sign_in_and_write(client, admin_headers):
+    """
+    allow_headers is a list now rather than "*", so the two the site actually
+    sends have to be on it: the token, and the content type on a write.
+    """
+    response = client.options(
+        "/api/v1/plants",
+        headers={
+            "Origin": SHOP,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "authorization,content-type",
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    allowed = response.headers.get("access-control-allow-headers", "").lower()
+    assert "authorization" in allowed
+    assert "content-type" in allowed
