@@ -1,0 +1,67 @@
+"""
+Deleting a customer's account, as India's DPDP Act 2023 lets them ask.
+
+The users row stays, because orders will point at it and the shop's books have
+to keep adding up. Everything that says who the person was goes: name, email,
+phone, photo, the Google link, every saved address's door and phone number, and
+any code still waiting to be used. Every signed-in device is signed out.
+
+Two things are kept on purpose. Consent records, because they are the shop's
+legal proof of what was agreed to and when. And each address's city, state and
+pincode, which on their own name nobody and still tell the shop where its
+plants go.
+"""
+
+from datetime import datetime, timezone
+
+from sqlalchemy import delete, or_, select, update
+from sqlalchemy.orm import Session
+
+from app.models.customer import Address, OtpChallenge, User, UserIdentity, UserSession
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def delete_account(db: Session, user: User) -> None:
+    now = _now()
+
+    # Codes first, while the email and phone they were sent to are still known.
+    destinations = [value for value in (user.email, user.phone_e164) if value]
+    mine = OtpChallenge.user_id == user.id
+    if destinations:
+        mine = or_(mine, OtpChallenge.destination.in_(destinations))
+    db.execute(delete(OtpChallenge).where(mine, OtpChallenge.consumed_at.is_(None)))
+
+    db.execute(delete(UserIdentity).where(UserIdentity.user_id == user.id))
+
+    db.execute(
+        update(UserSession)
+        .where(UserSession.user_id == user.id, UserSession.revoked_at.is_(None))
+        .values(revoked_at=now)
+    )
+
+    for address in db.scalars(select(Address).where(Address.user_id == user.id)):
+        address.recipient_name = ""
+        address.recipient_phone = ""
+        address.line1 = ""
+        address.line2 = ""
+        address.landmark = ""
+        # A map pin is as precise as a door number.
+        address.latitude = None
+        address.longitude = None
+        address.is_default = False
+        if address.deleted_at is None:
+            address.deleted_at = now
+
+    user.status = "deleted"
+    user.name = ""
+    user.email = None
+    user.email_verified_at = None
+    user.phone_e164 = None
+    user.phone_verified_at = None
+    user.avatar_url = ""
+    user.marketing_opt_in = False
+
+    db.commit()
