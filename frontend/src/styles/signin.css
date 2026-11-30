@@ -126,10 +126,17 @@
 /* ---------------- the sheet ---------------- */
 
 /* A native modal <dialog>: the browser puts it above everything and makes the
-   page behind inert. A sheet up from the bottom on a phone. */
+   page behind inert. A sheet up from the bottom on a phone.
+
+   As tall as its contents up to a cap, and the panel inside takes whatever
+   height that leaves (a flex item allowed to shrink) and scrolls the rest. The
+   panel's height comes from the dialog's, never worked out a second time from
+   the same cap. The dialog only clips the corners: `clip`, unlike `hidden`, is
+   not a scroll box, so focusing a field can never scroll the dialog itself. */
 .signin-sheet {
   position: fixed;
   inset: 0;
+  flex-direction: column;
   width: 100%;
   max-width: min(100%, 30rem);
   height: fit-content;
@@ -139,11 +146,17 @@
   border: 0;
   border-radius: 1.5rem 1.5rem 0 0;
   overflow: hidden;
+  overflow: clip;
   background: var(--bg-2);
   color: var(--ink);
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   box-shadow: 0 -12px 40px rgba(12, 31, 20, 0.28);
   animation: si-sheet-in 0.34s var(--si-ease) both;
+}
+
+/* Only while open: a closed <dialog> stays display: none. */
+.signin-sheet[open] {
+  display: flex;
 }
 
 .signin-sheet.is-closing {
@@ -176,11 +189,17 @@
 }
 
 /* The panel fills the dialog, so a click that lands on the dialog itself can
-   only have been on the backdrop. It scrolls; the dialog clips its corners. */
+   only have been on the backdrop. It scrolls; the dialog clips its corners.
+   Its scrollbar's gutter is kept whether or not it is needed, so on Windows,
+   where a scrollbar takes room, the words inside never rewrap as it comes and
+   goes; a rewrap changes the height, which can bring the scrollbar back or
+   take it away again. Where scrollbars take no room, this keeps none. */
 .signin-sheet__panel {
   position: relative;
-  max-height: inherit;
+  flex: 0 1 auto;
+  min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
   padding: 1.35rem 1.25rem calc(1.4rem + env(safe-area-inset-bottom));
   outline: none;

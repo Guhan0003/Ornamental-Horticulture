@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { FOCUSABLE, wrapTarget } from './focus.js'
+import { lockPage } from './scrollLock.js'
 
 const CLOSE_MS = 240
 
@@ -67,19 +68,11 @@ export function useModalDialog({ open, onClose, returnFocusTo, initialFocus }) {
     target?.focus?.({ preventScroll: true })
   }, [rendered, returnFocusTo])
 
-  // The page behind stays where it is. The scrollbar's width is put back as
-  // padding, so the page does not shift sideways on a desktop.
+  // The page behind stays where it is, and keeps its width: the scrollbar's
+  // gutter is held open while it is hidden (scrollLock.js says why).
   useEffect(() => {
     if (!rendered) return
-    const { body, documentElement } = document
-    const gap = window.innerWidth - documentElement.clientWidth
-    const before = { overflow: body.style.overflow, paddingRight: body.style.paddingRight }
-    body.style.overflow = 'hidden'
-    if (gap > 0) body.style.paddingRight = `${gap}px`
-    return () => {
-      body.style.overflow = before.overflow
-      body.style.paddingRight = before.paddingRight
-    }
+    return lockPage()
   }, [rendered])
 
   const onKeyDown = (event) => {
