@@ -100,8 +100,16 @@ jobs:
           API_USER: ${{ secrets.API_USER }}
         run: |
           mkdir -p ~/.ssh
-          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          umask 077
+          # A raw key pasted from the Lightsail terminal often loses its line
+          # breaks. A single base64 line survives that, so accept either form.
+          if printf '%s\n' "$SSH_KEY" | grep -q 'BEGIN OPENSSH PRIVATE KEY'; then
+            printf '%s\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/deploy_key
+          else
+            printf '%s' "$SSH_KEY" | tr -d '[:space:]' | base64 -d > ~/.ssh/deploy_key
+          fi
           chmod 600 ~/.ssh/deploy_key
+          ssh-keygen -y -f ~/.ssh/deploy_key > /dev/null
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new "$API_USER@$API_HOST" 'bash -s' << 'EOF'
           set -eu
           cd /opt/stomatalworld
