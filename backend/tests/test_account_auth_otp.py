@@ -25,14 +25,14 @@ class Outbox:
 
     def __init__(self):
         self.codes: dict[str, str] = {}
-        self.emails: list[tuple[str, str, str]] = []
+        self.emails: list[tuple[str, str, str, str | None]] = []
         self.fail = False
 
     def send(self, to, subject, text, html=None):
         if self.fail:
             raise DeliveryFailed("provider said no")
-        self.emails.append((to, subject, text))
-        self.codes[to] = re.search(r"^(\d+)$", text, re.MULTILINE).group(1)
+        self.emails.append((to, subject, text, html))
+        self.codes[to] = re.search(r"code is: (\d+)$", text, re.MULTILINE).group(1)
 
     def send_code(self, phone_e164, code):
         if self.fail:
@@ -93,12 +93,15 @@ def test_a_code_is_sent_and_only_its_hmac_is_kept(account_client, outbox, db_ses
 
 def test_the_email_is_short_and_says_what_to_do_if_unexpected(account_client, outbox):
     send(account_client)
-    to, subject, text = outbox.emails[0]
+    to, subject, text, html = outbox.emails[0]
+    code = outbox.codes[EMAIL]
     assert to == EMAIL
-    assert "sign-in code" in subject
-    assert f"\n{outbox.codes[EMAIL]}\n" in text
+    assert subject == f"{code} is your StomatalWorld code"
+    assert text.startswith(f"Your StomatalWorld sign-in code is: {code}\n")
     assert f"{settings.OTP_TTL_MINUTES} minutes" in text
-    assert "If you didn't ask for this, ignore this email." in text
+    assert "If you didn't ask for this, you can ignore this email." in text
+    # The HTML goes with the text, not instead of it.
+    assert html is not None and code in html and "Your sign-in code" in html
 
 
 def test_the_console_sender_prints_the_code(account_client, caplog, db_session):

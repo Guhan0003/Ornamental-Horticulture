@@ -20,9 +20,11 @@ PHONE = "+919876543210"
 class Outbox:
     def __init__(self):
         self.codes: dict[str, str] = {}
+        self.subjects: dict[str, str] = {}
 
     def send(self, to, subject, text, html=None):
-        self.codes[to] = re.search(r"^(\d+)$", text, re.MULTILINE).group(1)
+        self.subjects[to] = subject
+        self.codes[to] = re.search(r"code is: (\d+)$", text, re.MULTILINE).group(1)
 
     def send_code(self, phone_e164, code):
         self.codes[phone_e164] = code
@@ -243,6 +245,8 @@ def test_a_customer_changes_their_email(account_client, outbox, make_customer, d
         headers=headers,
     )
     assert response.status_code == 200
+    code = outbox.codes["new@example.com"]
+    assert outbox.subjects["new@example.com"] == f"{code} is your StomatalWorld confirmation code"
     db_session.refresh(user)
     assert user.email == "new@example.com" and user.email_verified_at is not None
 

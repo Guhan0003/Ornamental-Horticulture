@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.models.customer import OtpChallenge
 from app.services.accounts.contact import normalize_email, normalize_indian_phone
+from app.services.accounts.otp_email import build_code_email
 from app.services.providers import get_email_sender, get_phone_otp_sender
 from app.services.providers.errors import DeliveryFailed
 
@@ -224,25 +225,10 @@ def _deliver(channel: str, destination: str, code: str, purpose: str) -> None:
         get_phone_otp_sender().send_code(destination, code)
         return
 
-    subject = (
-        "Your StomatalWorld sign-in code"
-        if purpose == SIGN_IN
-        else "Confirm your email for StomatalWorld"
+    email = build_code_email(
+        code, purpose, settings.OTP_TTL_MINUTES, settings.PUBLIC_SITE_URL
     )
-    get_email_sender().send(destination, subject, _email_text(code))
-
-
-def _email_text(code: str) -> str:
-    minutes = settings.OTP_TTL_MINUTES
-    return (
-        "Your StomatalWorld code is:\n"
-        "\n"
-        f"{code}\n"
-        "\n"
-        f"It works for {minutes} minute{'s' if minutes != 1 else ''}.\n"
-        "\n"
-        "If you didn't ask for this, ignore this email.\n"
-    )
+    get_email_sender().send(destination, email.subject, email.text, html=email.html)
 
 
 def _forget_stale(db: Session, now: datetime) -> None:
