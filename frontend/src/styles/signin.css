@@ -1,0 +1,735 @@
+/* ==========================================================================
+   Signing in: the account button in the top right corner, the sign-in sheet,
+   the /login page, and the line that confirms a sign-in.
+   Drawn from the site's tokens (--bg, --bg-2, --ink, --ink-dim, --accent,
+   --line), so it follows whichever scheme the page is in; the few colours of
+   its own use light-dark() for the same reason.
+   ========================================================================== */
+
+.account-button,
+.signin-sheet,
+.signin-page,
+.signin-toast {
+  --si-error: light-dark(#b3261e, #ffb4ab);
+  --si-soft: color-mix(in srgb, var(--accent) 12%, var(--bg-2));
+  --si-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --si-edge: calc(1rem + env(safe-area-inset-right));
+  --si-top: calc(1rem + env(safe-area-inset-top));
+}
+
+/* ---------------- the account button ---------------- */
+
+/* At the very top of the page, scrolling away with it. On the home page the
+   corner is empty above the centred name; the search icon and the sort menu
+   are well below it, in the row over the cards. */
+.account-button {
+  position: absolute;
+  z-index: 2;
+  top: var(--si-top);
+  right: var(--si-edge);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 2.25rem;
+  min-width: 2.25rem;
+  padding: 0 0.95rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  /* Paper over glass, like the photo counter on a plant's page, so it reads on
+     the cream shop and on a photo alike. */
+  background: color-mix(in srgb, var(--bg-2) 78%, transparent);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color 0.2s,
+    border-color 0.2s,
+    transform 0.15s;
+  animation: si-fade 0.4s var(--si-ease) both;
+}
+
+/* The button is 36px to sit quietly in the corner; the part a thumb can hit is 44. */
+.account-button::before {
+  content: '';
+  position: absolute;
+  inset: -0.25rem;
+}
+
+.account-button:active {
+  transform: scale(0.95);
+}
+
+@media (hover: hover) {
+  .account-button:hover {
+    border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+    background: var(--bg-2);
+  }
+}
+
+.account-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+/* Signed in: a round leaf-green badge with their initial. */
+.account-button--signed-in {
+  width: 2.25rem;
+  padding: 0;
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--bg);
+  font-family: 'Fraunces', Georgia, serif;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
+@media (hover: hover) {
+  .account-button--signed-in:hover {
+    border-color: transparent;
+    background: color-mix(in srgb, var(--accent) 85%, var(--ink));
+  }
+}
+
+.account-button__icon {
+  width: 1.2rem;
+  height: 1.2rem;
+  stroke-width: 2;
+}
+
+/* A plant's page on a phone: the photo counter has the top right corner, so the
+   button goes directly under it, the way the photo note sits under the brand
+   pill on the left. With a single photo there is no counter, and it moves up. */
+@media (max-width: 899px) {
+  body.is-plant:has(.pl-count) .account-button {
+    top: calc(3.45rem + env(safe-area-inset-top));
+  }
+}
+
+/* On a wide screen the photo is the left half, and the button sits over the
+   empty top of the words on the right. */
+@media (min-width: 900px) {
+  body.is-plant .account-button {
+    top: 1.5rem;
+    right: 1.5rem;
+  }
+}
+
+/* ---------------- the sheet ---------------- */
+
+/* A native modal <dialog>: the browser puts it above everything and makes the
+   page behind inert. A sheet up from the bottom on a phone. */
+.signin-sheet {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: min(100%, 30rem);
+  height: fit-content;
+  max-height: min(92svh, 44rem);
+  margin: auto auto 0;
+  padding: 0;
+  border: 0;
+  border-radius: 1.5rem 1.5rem 0 0;
+  overflow: hidden;
+  background: var(--bg-2);
+  color: var(--ink);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  box-shadow: 0 -12px 40px rgba(12, 31, 20, 0.28);
+  animation: si-sheet-in 0.34s var(--si-ease) both;
+}
+
+.signin-sheet.is-closing {
+  animation: si-sheet-out 0.24s ease both;
+}
+
+.signin-sheet::backdrop {
+  background: rgba(12, 31, 20, 0.45);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+  animation: si-fade 0.25s ease both;
+}
+
+.signin-sheet.is-closing::backdrop {
+  animation: si-fade-out 0.24s ease both;
+}
+
+/* A centred card on a wide screen. */
+@media (min-width: 640px) {
+  .signin-sheet {
+    margin: auto;
+    border-radius: 1.5rem;
+    box-shadow: 0 24px 60px rgba(12, 31, 20, 0.35);
+    animation-name: si-card-in;
+  }
+
+  .signin-sheet.is-closing {
+    animation-name: si-card-out;
+  }
+}
+
+/* The panel fills the dialog, so a click that lands on the dialog itself can
+   only have been on the backdrop. It scrolls; the dialog clips its corners. */
+.signin-sheet__panel {
+  position: relative;
+  max-height: inherit;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 1.35rem 1.25rem calc(1.4rem + env(safe-area-inset-bottom));
+  outline: none;
+}
+
+.signin-sheet__close {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--ink-dim);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.signin-sheet__close svg {
+  width: 1.05rem;
+  height: 1.05rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+@media (hover: hover) {
+  .signin-sheet__close:hover {
+    color: var(--ink);
+  }
+}
+
+.signin-sheet__close:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ---------------- the /login page ---------------- */
+
+.signin-page {
+  justify-content: flex-start;
+  gap: 1.25rem;
+  padding-top: calc(3rem + env(safe-area-inset-top));
+}
+
+.signin-page__panel {
+  position: relative;
+  width: min(100%, 28rem);
+  padding: 1.5rem 1.25rem 1.4rem;
+  border: 1px solid var(--line);
+  border-radius: 1.5rem;
+  background: var(--bg-2);
+  box-shadow: 0 12px 32px rgba(12, 31, 20, 0.08);
+  animation: rise 0.6s cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+
+.signin-page__back {
+  position: relative;
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.signin-page__back a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--accent);
+  font-weight: 500;
+  text-underline-offset: 0.2em;
+}
+
+.signin-page__back a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 0.25rem;
+}
+
+/* ---------------- the flow ---------------- */
+
+.signin-form {
+  display: grid;
+  gap: 0.85rem;
+  text-align: left;
+}
+
+.signin-title {
+  margin: 0;
+  /* clear of the sheet's close button */
+  padding-right: 3rem;
+  font-family: 'Fraunces', Georgia, serif;
+  font-weight: 500;
+  font-size: 1.55rem;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  outline: none;
+}
+
+.signin-page .signin-title {
+  padding-right: 0;
+  font-size: 1.9rem;
+}
+
+.signin-lede,
+.signin-reason {
+  margin: -0.35rem 0 0.15rem;
+  font-size: 0.92rem;
+  line-height: 1.55;
+  color: var(--ink-dim);
+  text-wrap: pretty;
+}
+
+/* Why they are being asked, when a page said: set apart so it is read first. */
+.signin-reason {
+  margin-top: -0.2rem;
+  padding: 0.7rem 0.85rem;
+  border-radius: 0.9rem;
+  background: var(--si-soft);
+  color: var(--ink);
+}
+
+.signin-destination {
+  color: var(--ink);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* Google draws its own button into this; the height is held while it loads. */
+.signin-google {
+  display: flex;
+  justify-content: center;
+  min-height: 44px;
+}
+
+.signin-google[inert] {
+  opacity: 0.55;
+}
+
+.signin-google__failed,
+.signin-hint {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--ink-dim);
+}
+
+.signin-or {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.1rem 0;
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+}
+
+.signin-or::before,
+.signin-or::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+/* Email or phone: two radios drawn as one segmented control. */
+.signin-segments {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0.25rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg);
+}
+
+.signin-segment {
+  position: relative;
+  display: block;
+  cursor: pointer;
+}
+
+.signin-segment input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.signin-segment span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.5rem;
+  border-radius: 999px;
+  color: var(--ink-dim);
+  font-size: 0.92rem;
+  font-weight: 600;
+  transition:
+    background-color 0.2s,
+    color 0.2s,
+    box-shadow 0.2s;
+}
+
+.signin-segment input:checked + span {
+  background: var(--bg-2);
+  color: var(--ink);
+  box-shadow: 0 1px 4px rgba(12, 31, 20, 0.14);
+}
+
+.signin-segment input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.signin-segments:disabled .signin-segment {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.signin-field {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.signin-label {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.signin-optional {
+  font-weight: 400;
+  color: var(--ink-dim);
+}
+
+/* The same box as the shared phone field, so the two read as one family. */
+.signin-input {
+  width: 100%;
+  min-height: 2.9rem;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-2);
+  color: var(--ink);
+  /* 16px, or an iPhone zooms the page in when the field takes focus */
+  font: inherit;
+  font-size: 1rem;
+}
+
+.signin-input::placeholder {
+  color: color-mix(in srgb, var(--ink-dim) 70%, transparent);
+}
+
+.signin-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.signin-input[aria-invalid] {
+  border-color: var(--si-error);
+}
+
+.signin-field .phone-field {
+  min-height: 2.9rem;
+}
+
+.signin-field .phone-field input {
+  font-size: 1rem;
+}
+
+.signin-field .code-input {
+  max-width: none;
+}
+
+.signin-primary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 3rem;
+  padding: 0.6rem 1.2rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--bg);
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color 0.2s,
+    opacity 0.2s,
+    transform 0.14s;
+}
+
+.signin-primary:active:not([aria-disabled='true']) {
+  transform: scale(0.98);
+}
+
+@media (hover: hover) {
+  .signin-primary:hover:not([aria-disabled='true']) {
+    background: color-mix(in srgb, var(--accent) 85%, var(--ink));
+  }
+}
+
+.signin-primary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.signin-primary[aria-disabled='true'],
+.signin-link[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* Change, Resend, Back: words that act, with a full-size tap area. */
+.signin-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 0.15rem;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.signin-lede .signin-link {
+  /* Inside a sentence it keeps the line's height; its tap area grows round it instead. */
+  position: relative;
+  min-height: 0;
+  vertical-align: baseline;
+}
+
+.signin-lede .signin-link::before {
+  content: '';
+  position: absolute;
+  inset: -0.75rem -0.5rem;
+}
+
+.signin-link[aria-disabled='true'] {
+  color: var(--ink-dim);
+  text-decoration: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.signin-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 0.25rem;
+}
+
+.signin-back {
+  justify-self: center;
+  font-weight: 500;
+}
+
+.signin-resend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  column-gap: 0.35rem;
+  font-size: 0.88rem;
+  color: var(--ink-dim);
+  text-align: center;
+}
+
+.signin-check {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: start;
+  gap: 0.7rem;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 0.9rem;
+  background: var(--bg);
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+
+.signin-check input {
+  width: 1.3rem;
+  height: 1.3rem;
+  margin: 0.1rem 0 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.signin-check input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.signin-check:has(input[aria-invalid]) {
+  border-color: var(--si-error);
+}
+
+.signin-check label {
+  cursor: pointer;
+}
+
+.signin-check a {
+  color: var(--accent);
+  font-weight: 600;
+  text-underline-offset: 0.18em;
+}
+
+.signin-check a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 0.2rem;
+}
+
+/* Errors and notices take no room until there is something to say. */
+.signin-message {
+  margin: 0;
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+
+.signin-message:empty {
+  display: none;
+}
+
+.signin-message--error {
+  color: var(--si-error);
+  font-weight: 500;
+}
+
+.signin-message--notice {
+  color: var(--accent);
+  font-weight: 500;
+}
+
+/* ---------------- the confirmation ---------------- */
+
+.signin-toast {
+  position: fixed;
+  z-index: 80;
+  top: var(--si-top);
+  left: 50%;
+  max-width: calc(100vw - 2rem);
+  margin: 0;
+  padding: 0.65rem 1.05rem;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 0.9rem;
+  font-weight: 500;
+  text-align: center;
+  box-shadow: 0 10px 26px rgba(12, 31, 20, 0.3);
+  pointer-events: none;
+  translate: -50% -0.5rem;
+  opacity: 0;
+  transition:
+    opacity 0.25s,
+    translate 0.3s var(--si-ease);
+}
+
+.signin-toast.is-shown {
+  opacity: 1;
+  translate: -50% 0;
+}
+
+/* ---------------- motion ---------------- */
+
+@keyframes si-sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes si-sheet-out {
+  from {
+    transform: none;
+  }
+  to {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes si-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(1rem) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes si-card-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(0.5rem) scale(0.98);
+  }
+}
+
+@keyframes si-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes si-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .account-button,
+  .signin-sheet,
+  .signin-sheet.is-closing,
+  .signin-sheet::backdrop,
+  .signin-sheet.is-closing::backdrop,
+  .signin-page__panel {
+    animation: none;
+  }
+
+  .signin-toast {
+    transition: opacity 0.15s;
+  }
+}

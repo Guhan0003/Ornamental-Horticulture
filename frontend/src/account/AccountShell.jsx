@@ -1,10 +1,72 @@
+import '../styles/signin.css'
+import { Suspense, lazy, useEffect, useRef, useState } from 'react'
+import { useLocation } from 'react-router-dom'
+import AccountButton from './AccountButton.jsx'
+import { restoreSession } from './accountApi.js'
+import { closeSignIn, useSession } from './session.js'
+import { useNotice } from './signin/notice.js'
+
 /**
  * Everything accounts add to every public page: restoring the session on load,
- * the account button, and the sign-in sheet. Loaded lazily by App.jsx, and only
- * when accounts are switched on.
+ * the account button, the sign-in sheet, and the line that confirms a sign-in.
+ * Loaded lazily by App.jsx, and only when accounts are switched on.
  *
- * Agent A (sign-in) owns this file. Placeholder until then.
+ * The sheet is a chunk of its own, fetched the first time it is asked for (or a
+ * moment before, when a pointer reaches the Sign in button). Most visitors
+ * never sign in, and they never download it.
  */
+const loadSheet = () => import('./signin/SignInSheet.jsx')
+const SignInSheet = lazy(loadSheet)
+
+// Once per page load, however many times React mounts this.
+let restoring = null
+const restoreOnce = () => {
+  restoring ??= restoreSession().catch(() => false)
+  return restoring
+}
+
 export default function AccountShell() {
-  return null
+  const { pathname } = useLocation()
+  const { signIn } = useSession()
+  const notice = useNotice()
+  const buttonRef = useRef(null)
+
+  useEffect(() => {
+    restoreOnce()
+  }, [])
+
+  // Mounted on the first opening and kept, so it can slide away and come back.
+  const [sheetWanted, setSheetWanted] = useState(signIn.open)
+  if (signIn.open && !sheetWanted) setSheetWanted(true)
+
+  // Going to another page (the back button, say) puts the sheet away. Not on
+  // the first render: a page may open it and move in the same moment.
+  const lastPath = useRef(pathname)
+  useEffect(() => {
+    if (lastPath.current === pathname) return
+    lastPath.current = pathname
+    closeSignIn()
+  }, [pathname])
+
+  if (pathname.startsWith('/admin')) return null
+
+  // /login is the sign-in itself; a button to open it there would only repeat it.
+  const onLogin = pathname === '/login'
+
+  return (
+    <>
+      {!onLogin && <AccountButton ref={buttonRef} onIntent={loadSheet} />}
+
+      {sheetWanted && (
+        <Suspense fallback={null}>
+          <SignInSheet returnFocusTo={buttonRef} />
+        </Suspense>
+      )}
+
+      {/* Always in the page, so a screen reader notices when words arrive in it. */}
+      <p className={`signin-toast${notice ? ' is-shown' : ''}`} role="status" aria-live="polite">
+        {notice}
+      </p>
+    </>
+  )
 }

@@ -1,5 +1,7 @@
 User-agent: *
 Allow: /
 Disallow: /admin
+Disallow: /account
+Disallow: /login
 
 Sitemap: https://www.stomatalworld.app/sitemap.xml

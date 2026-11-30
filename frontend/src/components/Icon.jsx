@@ -57,6 +57,13 @@ const PATHS = {
       <path d="M18.5 15.5c.3 1.6.9 2.2 2.5 2.5-1.6.3-2.2.9-2.5 2.5-.3-1.6-.9-2.2-2.5-2.5 1.6-.3 2.2-.9 2.5-2.5Z" />
     </>
   ),
+  // the account button, for an account with no name or email to take a letter from
+  user: (
+    <>
+      <circle cx="12" cy="8.5" r="3.5" />
+      <path d="M5 19.5c1.2-3.3 3.9-5 7-5s5.8 1.7 7 5" />
+    </>
+  ),
 }
 
 export default function Icon({ name, className }) {
