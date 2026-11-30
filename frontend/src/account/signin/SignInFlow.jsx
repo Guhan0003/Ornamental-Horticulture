@@ -3,13 +3,19 @@ import { useState } from 'react'
 import { GOOGLE_CLIENT_ID } from '../../lib/features.js'
 import ChooseStep from './ChooseStep.jsx'
 import CodeStep from './CodeStep.jsx'
+import ForgotStep from './ForgotStep.jsx'
+import PasswordStep from './PasswordStep.jsx'
+import ResetStep from './ResetStep.jsx'
+import SignUpCodesStep from './SignUpCodesStep.jsx'
+import SignUpStep from './SignUpStep.jsx'
 import TermsStep from './TermsStep.jsx'
-import { CHOOSE, CODE, DONE, TERMS } from './flow.js'
+import { CHOOSE, CODE, DONE, FORGOT, PASSWORD, RESET, SIGNUP, SIGNUP_CODES, TERMS } from './flow.js'
 import { Heading } from './parts.jsx'
 import { useSignInFlow } from './useSignInFlow.js'
 
 /**
- * The whole sign-in, one step at a time. The same component is the sign-in
+ * The whole sign-in, one step at a time: with a password, with a code, making
+ * an account, or resetting a password. The same component is the sign-in
  * sheet's contents and the /login page's, so the two can never drift apart.
  *
  * `titleId` goes on each step's heading, for the dialog (or page) to be named
@@ -19,15 +25,25 @@ import { useSignInFlow } from './useSignInFlow.js'
 export default function SignInFlow({ titleId, headingLevel = 2, reason = '', onSignedIn }) {
   const { state, now, actions } = useSignInFlow({ onSignedIn })
 
-  // Once the customer has left the first step, coming back to it focuses its field.
+  // Once the customer has left the first step, each new step focuses its first field.
   const [moved, setMoved] = useState(false)
-  if (!moved && state.step !== CHOOSE) setMoved(true)
+  if (!moved && state.step !== PASSWORD) setMoved(true)
 
-  const shared = { state, now, actions, titleId, headingLevel }
+  const shared = { state, now, actions, titleId, headingLevel, focusOnMount: moved }
 
   switch (state.step) {
+    case CHOOSE:
+      return <ChooseStep {...shared} />
     case CODE:
       return <CodeStep {...shared} />
+    case SIGNUP:
+      return <SignUpStep {...shared} />
+    case SIGNUP_CODES:
+      return <SignUpCodesStep {...shared} />
+    case FORGOT:
+      return <ForgotStep {...shared} />
+    case RESET:
+      return <ResetStep {...shared} />
     case TERMS:
       return <TermsStep {...shared} />
     case DONE:
@@ -37,6 +53,6 @@ export default function SignInFlow({ titleId, headingLevel = 2, reason = '', onS
         </Heading>
       )
     default:
-      return <ChooseStep {...shared} reason={reason} googleClientId={GOOGLE_CLIENT_ID} focusOnMount={moved} />
+      return <PasswordStep {...shared} reason={reason} googleClientId={GOOGLE_CLIENT_ID} />
   }
 }

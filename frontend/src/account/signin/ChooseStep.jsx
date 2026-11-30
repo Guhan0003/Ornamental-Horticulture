@@ -1,25 +1,21 @@
-import { useEffect, useId, useRef } from 'react'
+import { useId, useRef } from 'react'
 import PhoneField from '../ui/PhoneField.jsx'
-import GoogleButton from './GoogleButton.jsx'
 import { CODE_LENGTH, errorFor, formatWait, sendLeft } from './flow.js'
-import { Heading, Message } from './parts.jsx'
+import { Heading, Message, SwitchLink, describedBy } from './parts.jsx'
+import { useStepFocus } from './useStepFocus.js'
 
 /**
- * The first step: Continue with Google, or an email or phone to send a code to.
- * Signing in and signing up are the same steps, so it says so rather than
- * asking the customer to know which they are doing.
+ * Signing in with a code: an email or phone to send one to. The code only signs
+ * in to an account that is already there; it never makes one.
  */
-export default function ChooseStep({ state, now, actions, titleId, headingLevel, reason, googleClientId, focusOnMount }) {
+export default function ChooseStep({ state, now, actions, titleId, headingLevel, focusOnMount }) {
   const fieldId = useId()
   const errorId = useId()
+  const hintId = useId()
   const radios = useId()
   const fieldRef = useRef(null)
 
-  // Back here from "Change": straight to the field. Not on first opening, where
-  // a keyboard springing up would cover half the sheet before it is read.
-  useEffect(() => {
-    if (focusOnMount) fieldRef.current?.focus()
-  }, [focusOnMount])
+  useStepFocus({ focusOnMount, first: fieldRef, error: state.error, fields: { destination: fieldRef } })
 
   const busy = Boolean(state.pending)
   const sending = state.pending?.kind === 'send'
@@ -29,29 +25,15 @@ export default function ChooseStep({ state, now, actions, titleId, headingLevel,
 
   const submit = (event) => {
     event.preventDefault()
-    actions.send()
+    actions.submit()
   }
 
   return (
     <form className="signin-form" noValidate onSubmit={submit} aria-busy={busy || undefined}>
       <Heading level={headingLevel} id={titleId}>
-        Sign in
+        Sign in with a code
       </Heading>
-      {reason ? (
-        <p className="signin-reason">{reason}</p>
-      ) : (
-        <p className="signin-lede">To keep your addresses and follow your orders. New here? The same steps make your account.</p>
-      )}
-
-      {googleClientId && (
-        <>
-          <GoogleButton clientId={googleClientId} onCredential={actions.google} disabled={busy} />
-          <Message tone="error">{errorFor(state, 'google')}</Message>
-          <p className="signin-or">
-            <span>or get a code</span>
-          </p>
-        </>
-      )}
+      <p className="signin-lede">We’ll send a one-time code to the email or mobile on your account.</p>
 
       <fieldset className="signin-segments" disabled={busy}>
         <legend className="visually-hidden">Send the code to my</legend>
@@ -92,7 +74,7 @@ export default function ChooseStep({ state, now, actions, titleId, headingLevel,
             value={state.email}
             onChange={(event) => actions.setEmail(event.target.value)}
             aria-invalid={fieldError ? true : undefined}
-            aria-describedby={errorId}
+            aria-describedby={describedBy(errorId, hintId)}
           />
         ) : (
           <PhoneField
@@ -103,7 +85,7 @@ export default function ChooseStep({ state, now, actions, titleId, headingLevel,
             value={state.phone}
             onChange={actions.setPhone}
             invalid={Boolean(fieldError)}
-            aria-describedby={errorId}
+            aria-describedby={describedBy(errorId, hintId)}
           />
         )}
         <Message id={errorId}>{fieldError}</Message>
@@ -114,13 +96,20 @@ export default function ChooseStep({ state, now, actions, titleId, headingLevel,
       <button type="submit" className="signin-primary" aria-disabled={busy || left > 0 || undefined}>
         {sending ? 'Sending…' : left > 0 ? `Send code (${formatWait(left)})` : 'Send code'}
       </button>
-      <p className="signin-hint">
+      <p className="signin-hint" id={hintId}>
         {isEmail
-          ? `We’ll email you a ${CODE_LENGTH}-digit code. No password to remember.`
+          ? `We’ll email you a ${CODE_LENGTH}-digit code.`
           : `We’ll send a ${CODE_LENGTH}-digit code on WhatsApp or by SMS.`}
       </p>
 
       <Message>{errorFor(state, null)}</Message>
+
+      <div className="signin-switch">
+        <SwitchLink onClick={() => actions.mode('sign-in')}>Sign in with a password instead</SwitchLink>
+        <p>
+          New here? <SwitchLink onClick={() => actions.mode('sign-up')}>Create an account</SwitchLink>
+        </p>
+      </div>
     </form>
   )
 }

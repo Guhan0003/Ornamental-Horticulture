@@ -7,19 +7,53 @@
  * a wait to count down. Nothing here decides anything.
  */
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
-import { sendSignInCode, signInWithGoogle, verifySignInCode } from '../accountApi.js'
-import { DONE, initialState, reduce } from './flow.js'
+import { resetPassword, sendCode, signInWithGoogle, signInWithPassword, signUp, verifySignInCode } from '../accountApi.js'
+import { DONE, clockUntil, initialState, reduce } from './flow.js'
+
+/**
+ * Both sign-up codes at once. Each answer is kept, refused or not, so the flow
+ * can tell which went out: `[{channel, resendAfter} | {channel, error}]`.
+ */
+const sendBoth = (sends) =>
+  Promise.all(
+    sends.map(({ channel, destination }) =>
+      sendCode(channel, destination, 'sign_up').then(
+        (answer) => ({ channel, resendAfter: answer?.resend_after }),
+        (error) => ({ channel, error }),
+      ),
+    ),
+  )
 
 function call(request) {
   switch (request.call) {
     case 'send':
-      return sendSignInCode(request.channel, request.destination)
+      return sendCode(request.channel, request.destination, request.purpose)
+    case 'send-signup':
+      return sendBoth(request.sends)
+    case 'login':
+      return signInWithPassword(request.identifier, request.password)
     case 'verify':
       return verifySignInCode(request)
+    case 'signup':
+      return signUp(request)
+    case 'reset':
+      return resetPassword(request)
     case 'google':
       return signInWithGoogle(request.credential, { acceptTerms: request.acceptTerms })
     default:
       return Promise.reject(new Error(`unknown request ${request.call}`))
+  }
+}
+
+/** The event that reports a request's answer. */
+function answered(job, answer) {
+  switch (job.request.call) {
+    case 'send':
+      return { type: 'sent', id: job.id, resendAfter: answer?.resend_after, now: Date.now() }
+    case 'send-signup':
+      return { type: 'signup-sent', id: job.id, results: answer, now: Date.now() }
+    default:
+      return { type: 'signed-in', id: job.id, user: answer?.user ?? null }
   }
 }
 
@@ -45,7 +79,7 @@ function useClock(until) {
  */
 export function useSignInFlow({ onSignedIn } = {}) {
   const [state, dispatch] = useReducer(reduce, undefined, initialState)
-  const now = useClock(state.wait?.until ?? null)
+  const now = useClock(clockUntil(state))
 
   // Each request is made exactly once, even if React runs this effect twice.
   const started = useRef(new Set())
@@ -54,10 +88,7 @@ export function useSignInFlow({ onSignedIn } = {}) {
     if (!job || started.current.has(job.id)) return
     started.current.add(job.id)
     call(job.request).then(
-      (answer) =>
-        job.request.call === 'send'
-          ? dispatch({ type: 'sent', id: job.id, resendAfter: answer?.resend_after, now: Date.now() })
-          : dispatch({ type: 'signed-in', id: job.id, user: answer?.user ?? null }),
+      (answer) => dispatch(answered(job, answer)),
       (error) => dispatch({ type: 'failed', id: job.id, error, now: Date.now() }),
     )
   }, [state.pending])
@@ -71,18 +102,20 @@ export function useSignInFlow({ onSignedIn } = {}) {
 
   const actions = useMemo(
     () => ({
+      mode: (to, identifier) => dispatch({ type: 'mode', to, identifier }),
+      setIdentifier: (value) => dispatch({ type: 'identifier', value }),
+      setPassword: (value) => dispatch({ type: 'password', value }),
       chooseChannel: (channel) => dispatch({ type: 'channel', channel }),
       setEmail: (value) => dispatch({ type: 'email', value }),
       setPhone: (value) => dispatch({ type: 'phone', value }),
-      send: () => dispatch({ type: 'send', now: Date.now() }),
-      setCode: (value) => dispatch({ type: 'code', value }),
-      verify: () => dispatch({ type: 'verify' }),
-      resend: () => dispatch({ type: 'resend', now: Date.now() }),
-      change: () => dispatch({ type: 'change' }),
-      google: (credential) => dispatch({ type: 'google', credential }),
       setName: (value) => dispatch({ type: 'name', value }),
       setAgreed: (value) => dispatch({ type: 'agree', value }),
-      accept: () => dispatch({ type: 'accept' }),
+      submit: () => dispatch({ type: 'submit', now: Date.now() }),
+      setCode: (value) => dispatch({ type: 'code', value }),
+      setSignupCode: (channel, value) => dispatch({ type: 'signup-code', channel, value }),
+      resend: (channel) => dispatch({ type: 'resend', channel, now: Date.now() }),
+      change: () => dispatch({ type: 'change' }),
+      google: (credential) => dispatch({ type: 'google', credential }),
     }),
     [],
   )

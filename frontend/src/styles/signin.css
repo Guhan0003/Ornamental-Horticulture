@@ -461,6 +461,160 @@
   max-width: none;
 }
 
+/* A label with a link at its end: "Password ........ Forgot password?". */
+.signin-label-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: 0.75rem;
+}
+
+/* The link keeps the label's height; its tap area grows round it instead. */
+.signin-label-row .signin-link {
+  position: relative;
+  min-height: 0;
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+.signin-label-row .signin-link::before {
+  content: '';
+  position: absolute;
+  inset: -0.75rem -0.5rem;
+}
+
+/* "sent to asha@example.com", under a code's label. */
+.signin-label__sub {
+  display: block;
+  margin-top: 0.1rem;
+  font-weight: 400;
+  color: var(--ink-dim);
+  overflow-wrap: anywhere;
+}
+
+.signin-label__sub .signin-destination {
+  font-weight: 500;
+}
+
+/* The password box: the same box as the others, with the eye inside its end. */
+.signin-password {
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  min-height: 2.9rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-2);
+  overflow: hidden;
+}
+
+.signin-password:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.signin-password[data-invalid] {
+  border-color: var(--si-error);
+}
+
+.signin-password input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.7rem 0.9rem;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 1rem;
+}
+
+.signin-password input:focus {
+  outline: none;
+}
+
+.signin-password__toggle {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.9rem;
+  padding: 0;
+  border: 0;
+  border-left: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink-dim);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.signin-password__toggle svg {
+  width: 1.2rem;
+  height: 1.2rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.signin-password__toggle[aria-pressed='true'] {
+  background: var(--si-soft);
+  color: var(--accent);
+}
+
+@media (hover: hover) {
+  .signin-password__toggle:hover {
+    color: var(--ink);
+  }
+}
+
+/* The box already shows a ring while focus is anywhere in it; the eye marks its own. */
+.signin-password__toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -4px;
+  border-radius: 10px;
+}
+
+/* The two sign-up codes, each with its label, error and resend line. */
+.signin-codes {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.signin-code-field {
+  padding: 0.8rem 0.85rem 0.2rem;
+  border: 1px solid var(--line);
+  border-radius: 0.9rem;
+  background: var(--bg);
+}
+
+.signin-code-field .signin-resend {
+  justify-content: flex-start;
+  text-align: left;
+}
+
+/* "Sign in instead", right under the message about a taken email or mobile. */
+.signin-field-action {
+  justify-self: start;
+  margin-top: -0.55rem;
+}
+
+/* The other ways in, under the main button. */
+.signin-switch {
+  display: grid;
+  justify-items: center;
+  margin: 0;
+  padding-top: 0.25rem;
+  border-top: 1px solid var(--line);
+  font-size: 0.9rem;
+  color: var(--ink-dim);
+  text-align: center;
+}
+
+.signin-switch p {
+  margin: 0;
+}
+
 .signin-primary {
   display: flex;
   align-items: center;

@@ -1,12 +1,18 @@
-import { useEffect, useId, useRef } from 'react'
+import { useId, useRef } from 'react'
 import CodeInput from '../ui/CodeInput.jsx'
-import { CODE_LENGTH, describeDestination, errorFor, formatWait, resendLeft, waitAnnouncement } from './flow.js'
-import { Heading, Message } from './parts.jsx'
+import { CODE_LENGTH, describeDestination, errorFor } from './flow.js'
+import { Heading, Message, SwitchLink, describedBy } from './parts.jsx'
+import { ResendLine } from './ResendLine.jsx'
+import { useStepFocus } from './useStepFocus.js'
 
 /**
- * The second step: the code. It goes in by itself when the last digit is typed
- * (or the phone fills it in), and a wrong one empties the box with the reason
- * beside it. "Resend" counts down to when the server will take another request.
+ * Signing in with a code, second step: the code. It goes in by itself when the
+ * last digit is typed (or the phone fills it in), and a wrong one empties the
+ * box with the reason beside it.
+ *
+ * The server answers the same whether or not there is an account at that
+ * address (so no one can find out who shops here), so this says the code went
+ * "if" there is one, and offers to make one.
  */
 export default function CodeStep({ state, now, actions, titleId, headingLevel }) {
   const codeId = useId()
@@ -14,21 +20,17 @@ export default function CodeStep({ state, now, actions, titleId, headingLevel })
   const errorId = useId()
   const codeRef = useRef(null)
 
-  // Focus the box on arrival, and again after a wrong code empties it.
-  const codeError = errorFor(state, 'code')
-  useEffect(() => {
-    codeRef.current?.focus()
-  }, [codeError])
+  // Straight to the box on arrival, and back to it after a wrong code empties it.
+  useStepFocus({ focusOnMount: true, first: codeRef, error: state.error, fields: { code: codeRef } })
 
   const busy = Boolean(state.pending)
   const checking = state.pending?.kind === 'verify'
-  const resending = state.pending?.kind === 'resend'
-  const left = resendLeft(state, now)
+  const codeError = errorFor(state, 'code')
   const isEmail = state.sentTo?.channel === 'email'
 
   const submit = (event) => {
     event.preventDefault()
-    actions.verify()
+    actions.submit()
   }
 
   return (
@@ -37,7 +39,8 @@ export default function CodeStep({ state, now, actions, titleId, headingLevel })
         Enter your code
       </Heading>
       <p className="signin-lede" id={sentId}>
-        We sent a code to <strong className="signin-destination">{describeDestination(state.sentTo)}</strong>.{' '}
+        If there’s an account with <strong className="signin-destination">{describeDestination(state.sentTo)}</strong>,
+        we’ve sent it a {CODE_LENGTH}-digit code.{' '}
         <button
           type="button"
           className="signin-link"
@@ -60,33 +63,28 @@ export default function CodeStep({ state, now, actions, titleId, headingLevel })
           onChange={actions.setCode}
           invalid={Boolean(codeError)}
           readOnly={busy}
-          aria-describedby={`${sentId} ${errorId}`}
+          aria-describedby={describedBy(sentId, errorId)}
         />
         <Message id={errorId}>{codeError}</Message>
       </div>
 
       <button type="submit" className="signin-primary" aria-disabled={busy || undefined}>
-        {checking ? 'Checking…' : 'Continue'}
+        {checking ? 'Checking…' : 'Sign in'}
       </button>
 
-      <div className="signin-resend">
-        <span>{isEmail ? 'Nothing yet? Check your spam folder, or' : 'Nothing yet?'}</span>
-        <button
-          type="button"
-          className="signin-link"
-          aria-disabled={busy || left > 0 || undefined}
-          onClick={actions.resend}
-        >
-          {resending ? 'Sending…' : left > 0 ? `Resend code in ${formatWait(left)}` : 'Resend code'}
-        </button>
-        {/* The button's own count changes every second; this says it once, and again when it is over. */}
-        <span className="visually-hidden" aria-live="polite">
-          {waitAnnouncement(state.wait, now)}
-        </span>
-      </div>
+      <ResendLine state={state} now={now} onResend={() => actions.resend()} isEmail={isEmail} />
 
       <Message tone="notice">{state.notice}</Message>
       <Message>{errorFor(state, null)}</Message>
+
+      <p className="signin-switch">
+        <span>
+          No account yet?{' '}
+          <SwitchLink onClick={() => actions.mode('sign-up')} disabled={checking}>
+            Create an account
+          </SwitchLink>
+        </span>
+      </p>
     </form>
   )
 }
