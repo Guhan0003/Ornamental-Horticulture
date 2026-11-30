@@ -1,0 +1,911 @@
+/* The customer's own pages under /account (account/pages/). Loaded with them,
+   so a visitor who never signs in never downloads it.
+
+   They read like the policy pages (info.css): words down the left, in a column
+   a thumb can follow, on the same cream paper. Everything is drawn from the
+   site's tokens in index.css, so the pages follow whichever palette is in force;
+   the few colours the tokens don't have (a warning red, a quiet tint) are set
+   here once for the light palette and once for the dark one. Phone first: the
+   wider screen only gets more room. */
+
+/* On body, not :root: the tints are mixed from --accent and --ink, which the dark
+   palette redefines on body, so they have to be worked out there to follow it. */
+body {
+  --acct-danger: #b3261e;
+  --acct-tint: color-mix(in srgb, var(--accent) 9%, transparent);
+  --acct-shade: color-mix(in srgb, var(--ink) 6%, transparent);
+  --acct-radius: 14px;
+}
+
+/* The dashboard's dark palette (index.css, body.is-admin). */
+body.is-admin {
+  --acct-danger: #f2b8b5;
+}
+
+/* ---------------- the page ---------------- */
+
+.page--account {
+  justify-content: flex-start;
+  /* Room above the fixed buttons at the bottom of every public page. */
+  padding: 2.25rem 1rem calc(6.5rem + env(safe-area-inset-bottom));
+  text-align: left;
+}
+
+.acct {
+  position: relative;
+  width: min(100%, 40rem);
+  animation: rise 0.5s cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+
+.page--account-wide .acct {
+  width: min(100%, 56rem);
+}
+
+.acct__back {
+  margin: 0 0 1.25rem;
+  font-size: 0.9rem;
+}
+
+.acct__back a,
+.acct-section__description a,
+.acct-dialog a {
+  color: var(--accent);
+  text-underline-offset: 0.18em;
+}
+
+.acct__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-bottom: 1.25rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.acct__head-text {
+  min-width: 0;
+  flex: 1 1 14rem;
+}
+
+.acct__title {
+  margin: 0;
+  font-family: 'Fraunces', Georgia, 'Times New Roman', serif;
+  font-weight: 400;
+  font-size: clamp(1.9rem, 8vw, 2.6rem);
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+
+.acct__title:focus {
+  outline: none;
+}
+
+.acct__title:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+
+.acct__lede {
+  margin: 0.6rem 0 0;
+  color: var(--ink-dim);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+/* ---------------- sections ---------------- */
+
+.acct-section,
+.acct-checklist,
+.acct-consent {
+  margin-top: 2rem;
+}
+
+.acct-section__title {
+  margin: 0 0 0.4rem;
+  font-family: 'Fraunces', Georgia, 'Times New Roman', serif;
+  font-weight: 400;
+  font-size: 1.3rem;
+  line-height: 1.25;
+}
+
+.acct-section__description {
+  margin: 0 0 1rem;
+  color: var(--ink-dim);
+  font-size: 0.95rem;
+  line-height: 1.6;
+}
+
+/* A section a link lands on shouldn't end up under the top of the screen. */
+.acct-anchor,
+.acct-section {
+  scroll-margin-top: 1.5rem;
+}
+
+.acct-field-row {
+  padding: 0.9rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.acct-field-row:first-of-type {
+  border-top: 0;
+}
+
+.acct-value {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.acct-value > div {
+  min-width: 0;
+}
+
+.acct-value__label {
+  margin: 0 0 0.2rem;
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+}
+
+.acct-value__text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.acct-hint {
+  margin: 0.3rem 0 0;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--ink-dim);
+}
+
+.acct-hint:empty,
+.acct-field-error:empty,
+.acct-done:empty {
+  margin: 0;
+}
+
+.acct-dim {
+  color: var(--ink-dim);
+}
+
+.acct-optional {
+  font-weight: 400;
+  color: var(--ink-dim);
+}
+
+.acct-field-error {
+  margin: 0.35rem 0 0;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  color: var(--acct-danger);
+}
+
+.acct-done {
+  margin: 0.35rem 0 0;
+  font-size: 0.88rem;
+  color: var(--accent);
+}
+
+.acct-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.15rem 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  color: var(--ink-dim);
+  white-space: nowrap;
+}
+
+.acct-badge--ok {
+  border-color: transparent;
+  background: var(--acct-tint);
+  color: var(--accent);
+}
+
+/* ---------------- buttons ---------------- */
+
+.acct-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 44px;
+  padding: 0.55rem 1.1rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg-2);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.92rem;
+  font-weight: 500;
+  line-height: 1.2;
+  text-align: center;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s,
+    color 0.15s;
+}
+
+.acct-button--primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--bg-2);
+}
+
+.acct-button--danger {
+  border-color: var(--acct-danger);
+  background: var(--acct-danger);
+  color: var(--bg-2);
+}
+
+.acct-button--danger-quiet {
+  color: var(--acct-danger);
+}
+
+.acct-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (hover: hover) {
+  .acct-button--quiet:not(:disabled):hover,
+  .acct-button--danger-quiet:not(:disabled):hover {
+    border-color: currentColor;
+  }
+
+  .acct-button--primary:not(:disabled):hover,
+  .acct-button--danger:not(:disabled):hover {
+    filter: brightness(1.08);
+  }
+}
+
+/* A button that reads as a link, for the lesser choices under a form. */
+.acct-link-button {
+  min-height: 44px;
+  padding: 0 0.25rem;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.9rem;
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+  cursor: pointer;
+}
+
+.acct-link-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.acct-button:focus-visible,
+.acct-link-button:focus-visible,
+.acct-checklist__link:focus-visible,
+.acct__back a:focus-visible,
+.acct-section a:focus-visible,
+.acct-notice__close:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.acct-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 0.9rem;
+}
+
+/* ---------------- inputs ---------------- */
+
+.acct-label {
+  display: block;
+  margin: 0 0 0.4rem;
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+.acct-input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0.65rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-2);
+  color: var(--ink);
+  font: inherit;
+  /* 16px or more, or a phone zooms the page in when the box takes focus. */
+  font-size: 1rem;
+}
+
+.acct-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.acct-input[aria-invalid] {
+  border-color: var(--acct-danger);
+}
+
+.acct-input:disabled {
+  opacity: 0.6;
+}
+
+.acct-input--short {
+  max-width: 10rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
+}
+
+.acct-select {
+  appearance: none;
+  padding-right: 2.5rem;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--ink-dim) 50%),
+    linear-gradient(135deg, var(--ink-dim) 50%, transparent 50%);
+  background-position:
+    right 1.15rem center,
+    right 0.8rem center;
+  background-size: 0.35rem 0.35rem;
+  background-repeat: no-repeat;
+}
+
+.acct-inline-form__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.acct-inline-form__row .acct-input {
+  flex: 1 1 12rem;
+  width: auto;
+}
+
+/* The news-and-offers switch: a real checkbox, drawn as a switch. */
+.acct-switch-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.acct-switch {
+  flex: none;
+  position: relative;
+  width: 3rem;
+  height: 1.75rem;
+  margin: 0.1rem 0 0;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--acct-shade);
+  appearance: none;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+
+/* A thumb-sized area around the small switch. */
+.acct-switch::after {
+  content: '';
+  position: absolute;
+  inset: -0.5rem;
+}
+
+.acct-switch::before {
+  content: '';
+  position: absolute;
+  top: 0.17rem;
+  left: 0.2rem;
+  width: 1.3rem;
+  height: 1.3rem;
+  border-radius: 50%;
+  background: var(--bg-2);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  transition: transform 0.15s;
+}
+
+.acct-switch:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.acct-switch:checked::before {
+  transform: translateX(1.2rem);
+}
+
+.acct-switch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.acct-switch:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
+/* ---------------- the verify flow ---------------- */
+
+.acct-verify {
+  margin-top: 0.9rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--acct-radius);
+  background: var(--bg-2);
+}
+
+.acct-verify .acct-hint strong {
+  color: var(--ink);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.acct-verify form > .acct-hint:first-child {
+  margin: 0 0 0.75rem;
+}
+
+.acct-verify .code-input {
+  margin-top: 0.1rem;
+}
+
+/* ---------------- checklist and consent ---------------- */
+
+.acct-checklist,
+.acct-consent {
+  padding: 1.1rem 1rem 1.2rem;
+  border: 1px solid var(--line);
+  border-radius: var(--acct-radius);
+  background: var(--bg-2);
+}
+
+.acct-consent {
+  border-color: var(--accent);
+}
+
+.acct-checklist__items {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.acct-checklist__link {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  min-height: 44px;
+  padding: 0.6rem 0.75rem;
+  border-radius: 10px;
+  background: var(--acct-tint);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.acct-checklist__link > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+
+.acct-checklist__mark {
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+  border: 1.5px solid var(--accent);
+  border-radius: 50%;
+}
+
+.acct-checklist__title {
+  display: block;
+  font-weight: 500;
+}
+
+.acct-checklist__why {
+  display: block;
+  font-size: 0.85rem;
+  color: var(--ink-dim);
+}
+
+.acct-checklist__arrow {
+  color: var(--accent);
+}
+
+/* ---------------- addresses ---------------- */
+
+.acct-address-brief__lines,
+.acct-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  font-style: normal;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.acct-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.acct-toolbar p {
+  margin: 0;
+}
+
+.acct-cards {
+  display: grid;
+  gap: 0.9rem;
+  margin: 1rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+@media (min-width: 44rem) {
+  .acct-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.acct-cards > li {
+  display: flex;
+}
+
+.acct-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--acct-radius);
+  background: var(--bg-2);
+}
+
+.acct-card__head {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.acct-card__title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.acct-card__name {
+  font-weight: 500;
+}
+
+.acct-card__delivery {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--accent);
+}
+
+.acct-icon {
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+}
+
+.acct-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: auto;
+  padding-top: 0.25rem;
+}
+
+.acct-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.6rem;
+  margin-top: 1.5rem;
+  padding: 1.5rem 1rem;
+  border: 1px dashed var(--line);
+  border-radius: var(--acct-radius);
+}
+
+.acct-empty p {
+  margin: 0;
+}
+
+.acct-empty--small {
+  margin-top: 0;
+  padding: 1rem;
+}
+
+.acct-empty__title {
+  font-family: 'Fraunces', Georgia, 'Times New Roman', serif;
+  font-size: 1.2rem;
+}
+
+/* ---------------- the address form ---------------- */
+
+.acct-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+  margin-top: 1.5rem;
+}
+
+.acct-form__field {
+  min-width: 0;
+}
+
+.acct-form__row {
+  display: grid;
+  gap: 1.1rem;
+}
+
+@media (min-width: 30rem) {
+  .acct-form__row {
+    grid-template-columns: 10rem minmax(0, 1fr);
+  }
+}
+
+.acct-form__alert {
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--acct-danger);
+  border-radius: 12px;
+  color: var(--acct-danger);
+  line-height: 1.5;
+}
+
+.acct-form__alert:focus-visible {
+  outline: 2px solid var(--acct-danger);
+  outline-offset: 2px;
+}
+
+.acct-form__summary {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--acct-danger);
+}
+
+.acct-form__actions {
+  margin-top: 0.4rem;
+}
+
+.acct-fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.acct-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.acct-chip {
+  position: relative;
+  cursor: pointer;
+}
+
+/* The radio stays in the page for the keyboard and screen readers; the chip
+   beside it is what is seen. */
+.acct-chip input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+.acct-chip span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 1.1rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg-2);
+  font-size: 0.92rem;
+}
+
+.acct-chip input:checked + span {
+  border-color: var(--accent);
+  background: var(--acct-tint);
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.acct-chip input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.acct-chip input:disabled + span {
+  opacity: 0.6;
+}
+
+/* ---------------- loading and failing ---------------- */
+
+.acct-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.4rem 0;
+}
+
+.acct-skeleton__line {
+  display: block;
+  height: 1rem;
+  border-radius: 6px;
+  background: var(--acct-shade);
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+.acct-skeleton__line:nth-child(3n + 2) {
+  width: 70%;
+}
+
+.acct-skeleton__line:nth-child(3n + 3) {
+  width: 45%;
+}
+
+.acct-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.6rem;
+  margin-top: 1.5rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--acct-radius);
+}
+
+.acct-error__text {
+  margin: 0;
+  line-height: 1.5;
+}
+
+/* ---------------- the confirm dialog ---------------- */
+
+.acct-dialog {
+  width: min(100% - 2rem, 28rem);
+  max-height: calc(100% - 2rem);
+  padding: 1.4rem 1.25rem 1.2rem;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--bg-2);
+  color: var(--ink);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.25);
+  overflow-y: auto;
+}
+
+.acct-dialog::backdrop {
+  background: rgba(12, 31, 20, 0.45);
+}
+
+.acct-dialog__title {
+  margin: 0 0 0.75rem;
+  font-family: 'Fraunces', Georgia, 'Times New Roman', serif;
+  font-weight: 400;
+  font-size: 1.35rem;
+  line-height: 1.25;
+}
+
+.acct-dialog__body {
+  font-size: 0.95rem;
+  line-height: 1.6;
+  color: var(--ink-dim);
+}
+
+.acct-dialog__body p {
+  margin: 0 0 0.75rem;
+}
+
+.acct-dialog__body ul {
+  margin: 0 0 0.75rem;
+  padding-left: 1.1rem;
+}
+
+.acct-dialog__body strong,
+.acct-dialog__body .acct-label {
+  color: var(--ink);
+}
+
+.acct-dialog__error {
+  margin: 0.5rem 0 0;
+  font-size: 0.9rem;
+  color: var(--acct-danger);
+}
+
+.acct-dialog__error:empty {
+  margin: 0;
+}
+
+.acct-dialog__actions {
+  display: flex;
+  flex-wrap: wrap-reverse;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  margin-top: 1.1rem;
+}
+
+/* On a narrow phone the two buttons sit full width, the safe one below. */
+@media (max-width: 26rem) {
+  .acct-dialog__actions .acct-button {
+    flex: 1 1 100%;
+  }
+}
+
+/* ---------------- the notice that outlives the page ---------------- */
+
+.acct-notice {
+  position: fixed;
+  z-index: 60;
+  left: 50%;
+  top: calc(1rem + env(safe-area-inset-top));
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: min(100% - 2rem, 28rem);
+  padding: 0.75rem 0.5rem 0.75rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--acct-radius);
+  background: var(--bg-2);
+  color: var(--ink);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
+  transform: translateX(-50%);
+  animation: acct-notice-in 0.3s cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+
+.acct-notice__text {
+  flex: 1;
+  margin: 0;
+  font-size: 0.93rem;
+  line-height: 1.45;
+}
+
+.acct-notice__close {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ink-dim);
+  font-size: 1.4rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+@keyframes acct-notice-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -0.75rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%);
+  }
+}
