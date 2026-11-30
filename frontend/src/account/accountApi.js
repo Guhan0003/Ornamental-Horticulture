@@ -14,7 +14,15 @@
  * like `terms_required`) is for the code to act on.
  */
 import { ApiError, BASE_URL } from '../lib/api.js'
-import { getAccessToken, hasSignedInHint, setSignedIn, setSignedOut, updateUser } from './session.js'
+import {
+  getAccessToken,
+  getState,
+  hasSignedInHint,
+  setSignedIn,
+  setSignedOut,
+  setUnreachable,
+  updateUser,
+} from './session.js'
 
 const ACCOUNT = `${BASE_URL}/api/v1/account`
 const UNREACHABLE = 'Could not reach the server. Check your connection and try again.'
@@ -159,7 +167,11 @@ export async function restoreSession() {
     setSignedOut()
     return false
   }
-  return refreshSession()
+  const ok = await refreshSession()
+  // Renewing can fail without an answer (offline): don't leave the page waiting
+  // on a status that will never come.
+  if (!ok && getState().status === 'unknown') setUnreachable()
+  return ok
 }
 
 /* ---------------- signing in ---------------- */

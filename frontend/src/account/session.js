@@ -88,6 +88,16 @@ export function setSignedOut() {
   commit({ ...state, status: 'signed_out', user: null })
 }
 
+/**
+ * The session could not be checked (offline, or the server is down). Treated as
+ * signed out for this page load, so nothing waits forever, but the hint is kept:
+ * the refresh cookie may well still be good, and the next page load tries again.
+ */
+export function setUnreachable() {
+  accessToken = null
+  commit({ ...state, status: 'signed_out', user: null })
+}
+
 /** The profile changed (a new name, a verified phone): keep the store in step. */
 export function updateUser(fields) {
   if (!state.user) return

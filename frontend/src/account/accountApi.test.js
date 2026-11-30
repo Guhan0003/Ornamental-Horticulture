@@ -223,3 +223,13 @@ test('openSignIn and closeSignIn drive the sheet', () => {
   session.closeSignIn()
   assert.equal(session.getState().signIn.open, false)
 })
+
+test('restoring while offline settles on signed out but keeps the hint for next time', async () => {
+  store.set(session.SIGNED_IN_HINT, '1')
+  reply(() => {
+    throw new TypeError('offline')
+  })
+  assert.equal(await api.restoreSession(), false)
+  assert.equal(session.getState().status, 'signed_out', 'never stuck on unknown')
+  assert.equal(store.get(session.SIGNED_IN_HINT), '1', 'the next page load tries again')
+})
