@@ -253,25 +253,50 @@ export const INFO_PAGES = {
 
   privacy: {
     title: 'Privacy Policy',
-    lede: 'What this site knows about you, which is very little.',
+    lede: 'What we collect about you, why, who else sees it, and how to have it removed.',
     sections: [
       {
         paragraphs: [
-          'There are no accounts on this site, no passwords and no payment form. You can read every page without telling us anything at all.',
+          'You can read every page of this site without telling us anything. We only hold details about you when you create an account, sign in, order a plant, or write to us. This page lists all of it.',
+          'Last updated 30 November 2026.',
         ],
       },
       {
-        heading: 'What stays on your phone',
+        heading: 'Signing in with Google',
+        paragraphs: [
+          'When you choose “Continue with Google”, Google shares four things with us: your name, your email address, your profile photo and an ID number for your Google account. We ask Google for nothing else — not your contacts, your files, your calendar or your Google activity.',
+          'We use these only to create your account, to sign you in, and to email you about your account and your orders. We do not use them for advertising, we do not sell them, and we do not use them to train AI models. They are shared only with the companies listed under “Who else sees your details”, and only so that the shop works.',
+          'StomatalWorld’s use and transfer of information received from Google APIs adheres to the Google API Services User Data Policy, including the Limited Use requirements.',
+          'You can stop Google sign-in for this shop at any time from your Google Account, under Security → Your connections to third-party apps and services. To remove what we already hold, delete your account as described below.',
+        ],
+      },
+      {
+        heading: 'What your account holds',
         list: [
-          'Your list: the plants you have added with the + button. It lives in your browser and is never sent to us until you choose to send it as a message.',
-          'The pincode you typed into the delivery check, so you do not have to type it again. Same thing — it stays on your device.',
+          'Your name, email address and profile photo, from Google.',
+          'Your mobile number, when you give it to us to order. We check it is yours by sending a one-time code to it.',
+          'The delivery addresses you save: who will receive the plant and their phone number, the door number and street, a landmark, the city, district, state and pincode, and its position on a map if you mark one.',
+          'A record of when you agreed to our Terms and this Privacy Policy, and the internet address you agreed from.',
+          'The devices you are signed in on: the browser’s name, the internet address it used and when it was last used, so that a sign-in can be ended.',
+          'Your orders, once ordering on the site opens.',
         ],
         paragraphs: [
-          'Clearing your browser data clears both of these, and nothing of either reaches us in the meantime.',
+          'One-time codes are never stored as they are, only in a scrambled form, and each stops working after 10 minutes.',
         ],
       },
       {
-        heading: 'What we actually receive',
+        heading: 'Cookies, and what stays on your device',
+        paragraphs: [
+          'We set one cookie, and only after you sign in: it keeps you signed in for up to 30 days. Scripts on the page cannot read it, and it is used for nothing else. We use no advertising or tracking cookies.',
+        ],
+        list: [
+          'Your list: the plants you have added with the + button. It lives in your browser until you send it to us.',
+          'The pincode you typed into the delivery check, so you do not have to type it again.',
+          'A note that someone has signed in on this browser, so the site knows to check for your sign-in when it opens.',
+        ],
+      },
+      {
+        heading: 'What we receive when you write to us',
         list: [
           'The WhatsApp message you send us, and whatever is in it. WhatsApp shows us the phone number you send it from, as it would for any message.',
           'Your name, delivery address and phone number, when you give them to us so that we can send you a plant.',
@@ -282,32 +307,48 @@ export const INFO_PAGES = {
         heading: 'What the site counts',
         paragraphs: [
           'We count how many times each plant’s page was opened and how many times its order button was pressed, as a number per plant per day. That is how we learn which plants people are actually looking at.',
-          'It is a count and nothing else. No name, no phone number, no address, no location and no profile of you is stored with it, and it is not shared with anyone. We use no advertising or tracking cookies.',
+          'It is a count and nothing else. No name, phone number, address, location or profile of you is stored with it, and it is not shared with anyone.',
         ],
       },
       {
         heading: 'Who else sees your details',
+        list: [
+          'The courier who brings your plant: your name, address and phone number, because a parcel cannot be delivered without them.',
+          'Amazon Web Services, whose servers and database in Mumbai, India run this shop and store your account.',
+          'Resend, which sends our emails, including sign-in codes: your email address and the email itself.',
+          'Meta (WhatsApp), which delivers one-time codes to your mobile: your mobile number and the code.',
+          'Google, when you sign in with it.',
+        ],
         paragraphs: [
-          'The courier who brings your plant gets your name, address and phone number, because a parcel cannot be delivered without them. Nobody else does.',
-          'We do not sell, rent or trade anyone’s details, and we do not pass them to advertisers.',
+          'Each of them gets only what it needs to do that job. We do not sell, rent or trade anyone’s details, and we do not pass them to advertisers. We will share details with the authorities only when the law requires us to.',
         ],
       },
       {
         heading: 'How long we keep things',
         paragraphs: [
-          'Order messages stay in our WhatsApp while they are useful — for support afterwards, and for our own records. Ask us to delete your details and we will, except for anything we are required to keep.',
+          'Your account details stay for as long as you have an account. Sign-ins end after 30 days without use, and used one-time codes are cleared within a day.',
+          'When you delete your account, your name, email address, mobile number, photo, saved addresses and sign-ins are erased straight away. Records the law requires us to keep, such as invoices for tax, are kept only for as long as it requires, with nothing more about you than they need.',
+          'Order messages stay in our WhatsApp while they are useful, for support afterwards and for our own records. Ask us to delete your details and we will, except for anything we are required to keep.',
+        ],
+      },
+      {
+        heading: 'Your rights',
+        paragraphs: [
+          'From your account page you can see and correct your details, download everything we hold about you as a file, sign out every device, and delete your account. You can also ask us to do any of these by email.',
+          'Under India’s Digital Personal Data Protection Act, 2023 you can ask what we hold about you, have it corrected or erased, withdraw your consent, and name someone to act for you. If we do not resolve a complaint, you can take it to the Data Protection Board of India.',
         ],
       },
       {
         heading: 'Children',
         paragraphs: [
-          'This shop is meant for adults, and we do not knowingly collect anything from children.',
+          'This shop is meant for adults. You must be 18 or older to create an account, and we do not knowingly collect anything from children.',
         ],
       },
       {
         heading: 'Asking us about any of this',
         paragraphs: [
-          'Use the email address in the footer. A question about your own details will be answered by a person, not a form.',
+          'Write to stomatalworldd@gmail.com, which is also in the footer of every page. A question about your own details will be answered by a person, not a form.',
+          'If this policy changes in a way that matters, we will say so on this page and, if you have an account, by email.',
         ],
       },
     ],
