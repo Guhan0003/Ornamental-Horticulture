@@ -10,19 +10,22 @@ import re
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
 from app.core.config import settings
 from app.main import create_app
-from app.models.customer import OtpChallenge, User, UserConsent, UserSession
+from app.models.customer import OtpChallenge, SignInFailure, User, UserConsent, UserSession
 from app.services.accounts import otp, sign_in_guard
+from app.services.accounts.otp_email import LIVE_SITE_URL
 from app.services.providers.errors import DeliveryFailed
 
 SEND = "/api/v1/account/auth/otp/send"
 VERIFY = "/api/v1/account/auth/otp/verify"
 EMAIL = "asha@example.com"
 PHONE = "+919876543210"
+NOBODY = "nobody@example.com"
 
 
 class Outbox:
@@ -37,7 +40,9 @@ class Outbox:
         if self.fail:
             raise DeliveryFailed("provider said no")
         self.emails.append((to, subject, text, html))
-        self.codes[to] = re.search(r"code is: (\d+)$", text, re.MULTILINE).group(1)
+        found = re.search(r"code is: (\d+)$", text, re.MULTILINE)
+        if found:  # The email to an address with no account carries no code.
+            self.codes[to] = found.group(1)
 
     def send_code(self, phone_e164, code):
         if self.fail:
@@ -149,18 +154,150 @@ def test_a_bad_destination_gets_a_plain_sentence(account_client, outbox, channel
 
 
 @pytest.mark.parametrize("purpose", ["sign_in", "reset_password"])
-def test_no_account_gets_the_same_answer_and_nothing_is_sent(
-    asha, account_client, outbox, db_session, purpose
-):
+def test_no_account_gets_the_same_answer(asha, account_client, outbox, db_session, purpose):
     known = send(account_client, EMAIL, purpose=purpose)
-    unknown = send(account_client, "nobody@example.com", purpose=purpose)
+    unknown = send(account_client, NOBODY, purpose=purpose)
     unknown_phone = send(account_client, "+919000000000", "phone", purpose=purpose)
 
     assert known.status_code == unknown.status_code == unknown_phone.status_code == 202
     assert known.json() == unknown.json() == unknown_phone.json()
-    # Only the real account got a code, and only its code was written down.
+    # Only the real account got a code.
     assert set(outbox.codes) == {EMAIL}
-    assert [row.destination for row in db_session.scalars(select(OtpChallenge))] == [EMAIL]
+    assert [to for to, *_ in outbox.emails] == [EMAIL, NOBODY]
+
+
+@pytest.mark.parametrize(
+    ("purpose", "asked"),
+    [
+        ("sign_in", "asked to sign in to StomatalWorld with this email"),
+        ("reset_password", "asked to reset the password for a StomatalWorld account"),
+    ],
+)
+def test_an_email_with_no_account_is_told_so_and_pointed_to_signing_up(
+    account_client, outbox, db_session, purpose, asked
+):
+    assert send(account_client, " Nobody@Example.com ", purpose=purpose).status_code == 202
+
+    assert len(outbox.emails) == 1
+    to, subject, text, html = outbox.emails[0]
+    assert to == NOBODY
+    assert subject == "No StomatalWorld account for this email"
+    assert text.startswith("No account with this email\n")
+    assert asked in text
+    assert "If you didn't ask for this, you can ignore this email." in text
+    assert ">No account with this email</h1>" in html
+    assert ">Create an account</a>" in html and ">Sign in another way</a>" in html
+
+    site = settings.PUBLIC_SITE_URL.rstrip("/")
+    assert f"Create an account: {site}/login?mode=signup\n" in text
+    assert f"Sign in another way: {site}/login\n" in text
+    assert f'href="{site}/login?mode=signup"' in html
+    assert f'href="{site}/login"' in html
+
+    # No code anywhere in it, and nothing about the person in its links.
+    assert outbox.codes == {}
+    assert not re.search(r"\d{%d}" % settings.OTP_LENGTH, subject + text)
+    assert 'class="sw-box sw-code"' not in html
+    for url in re.findall(r"https?://[^\s\"'<>]+", text + html):
+        assert "nobody" not in url.lower() and "@" not in url and "%40" not in url
+
+    # Written down like a code, so it counts against the same limits, under a
+    # purpose of its own that no code check ever looks at.
+    row = challenge(db_session, NOBODY)
+    assert count(db_session, OtpChallenge) == 1
+    assert row.purpose == otp.NO_ACCOUNT and row.channel == "email"
+    assert len(row.code_hash) == 64
+    # Limited by the code limits, not counted as a request that sent nothing.
+    assert count(db_session, SignInFailure) == 0
+
+
+def test_the_no_account_email_waits_out_the_cooldown_like_a_code(asha, account_client, outbox):
+    for destination in (EMAIL, NOBODY):
+        assert send(account_client, destination).status_code == 202
+        again = send(account_client, destination)
+        assert again.status_code == 429
+        assert again.json()["detail"] == "Too many codes asked for. Try again in 1 minute."
+    assert len(outbox.emails) == 2
+
+
+def test_five_no_account_emails_an_hour_per_inbox(account_client, outbox, monkeypatch):
+    monkeypatch.setattr(settings, "OTP_RESEND_SECONDS", 0)
+    for n in range(otp.MAX_CODES_PER_DESTINATION_PER_HOUR):
+        purpose = "sign_in" if n % 2 else "reset_password"
+        assert send(account_client, NOBODY, purpose=purpose).status_code == 202
+
+    response = send(account_client, NOBODY)
+    assert response.status_code == 429
+    assert "Try again in 60 minutes." in response.json()["detail"]
+    assert len(outbox.emails) == otp.MAX_CODES_PER_DESTINATION_PER_HOUR
+
+
+def test_no_account_emails_count_against_the_client_like_codes(
+    asha, account_client, outbox, monkeypatch
+):
+    monkeypatch.setattr(settings, "OTP_RESEND_SECONDS", 0)
+    for n in range(otp.MAX_CODES_PER_IP_PER_HOUR):
+        assert send(account_client, f"nobody{n}@example.com").status_code == 202
+
+    # Over the limit, a real account is refused the same way.
+    for destination in ("someone@example.com", EMAIL):
+        response = send(account_client, destination)
+        assert response.status_code == 429
+        assert "Try again in" in response.json()["detail"]
+    assert outbox.codes == {}
+
+
+def test_a_failed_no_account_email_is_a_503_and_leaves_no_row(account_client, outbox, db_session):
+    outbox.fail = True
+    response = send(account_client, NOBODY)
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "We couldn't send the code just now. Please try again."
+    assert count(db_session, OtpChallenge) == 0
+
+    outbox.fail = False
+    assert send(account_client, NOBODY).status_code == 202
+
+
+def test_a_no_account_row_never_answers_a_code(account_client, outbox, db_session):
+    send(account_client, NOBODY)
+    row = challenge(db_session, NOBODY)
+
+    for code in ("000000", "123456", "", row.code_hash):
+        with pytest.raises(HTTPException) as refused:
+            otp.check_code(db_session, purpose=otp.NO_ACCOUNT, destination=NOBODY, code=code)
+        assert refused.value.status_code == 400
+    # Nor is it ever taken for a sign-in or reset code.
+    for purpose in (otp.SIGN_IN, otp.RESET_PASSWORD):
+        with pytest.raises(HTTPException):
+            otp.check_code(db_session, purpose=purpose, destination=NOBODY, code="000000")
+    assert verify(account_client, "000000", NOBODY).status_code == 400
+    assert count(db_session, User) == 0
+
+
+@pytest.mark.parametrize(
+    ("environment", "configured", "expected"),
+    [
+        ("production", "http://localhost:5173", LIVE_SITE_URL),
+        ("production", "https://www.stomatalworld.app/", LIVE_SITE_URL),
+        ("development", "http://localhost:5173/", "http://localhost:5173"),
+        ("development", "http://127.0.0.1:5173", "http://127.0.0.1:5173"),
+    ],
+)
+def test_the_links_follow_the_environment(
+    asha, account_client, outbox, monkeypatch, environment, configured, expected
+):
+    # A localhost link is fine for the owner trying it out, never for a customer.
+    monkeypatch.setattr(settings, "ENVIRONMENT", environment)
+    monkeypatch.setattr(settings, "PUBLIC_SITE_URL", configured)
+    send(account_client, NOBODY)
+    send(account_client, EMAIL)
+
+    no_account, code_email = outbox.emails
+    assert f"Create an account: {expected}/login?mode=signup\n" in no_account[2]
+    assert f'href="{expected}/login"' in no_account[3]
+    assert code_email[2].endswith(f"StomatalWorld\n{expected}\n")
+    assert f'href="{expected}"' in code_email[3]
 
 
 def test_purpose_defaults_to_sign_in(asha, account_client, outbox, db_session):
@@ -168,13 +305,29 @@ def test_purpose_defaults_to_sign_in(asha, account_client, outbox, db_session):
     assert challenge(db_session).purpose == "sign_in"
 
 
-@pytest.mark.parametrize("status_", ["blocked", "deleted"])
-def test_a_blocked_or_deleted_account_is_sent_nothing(
-    account_client, outbox, make_customer, db_session, status_
-):
-    make_customer(email=EMAIL, status=status_)
+def test_a_blocked_account_is_sent_nothing(account_client, outbox, make_customer, db_session):
+    make_customer(email=EMAIL, status="blocked")
+    assert send(account_client).status_code == 202
+    assert outbox.emails == []
+    assert count(db_session, OtpChallenge) == 0
+
+
+def test_a_deleted_account_is_told_there_is_no_account(account_client, outbox, make_customer):
+    make_customer(email=EMAIL, status="deleted")
     assert send(account_client).status_code == 202
     assert outbox.codes == {}
+    assert [subject for _, subject, *_ in outbox.emails] == [
+        "No StomatalWorld account for this email"
+    ]
+
+
+def test_a_phone_with_no_account_or_a_blocked_one_is_sent_nothing(
+    account_client, outbox, make_customer, db_session
+):
+    make_customer(phone_e164=PHONE, status="blocked")
+    for phone in ("+919000000000", PHONE):
+        assert send(account_client, phone, "phone").status_code == 202
+    assert outbox.codes == {} and outbox.emails == []
     assert count(db_session, OtpChallenge) == 0
 
 
@@ -184,8 +337,8 @@ def test_no_account_still_waits_out_the_cooldown(account_client, outbox, db_sess
     now = datetime.now(timezone.utc)
     db_session.add(
         OtpChallenge(
-            channel="email",
-            destination="nobody@example.com",
+            channel="sms",
+            destination="+919000000000",
             purpose="sign_up",
             code_hash="0" * 64,
             expires_at=now + timedelta(minutes=10),
@@ -194,15 +347,15 @@ def test_no_account_still_waits_out_the_cooldown(account_client, outbox, db_sess
         )
     )
     db_session.commit()
-    assert send(account_client, "nobody@example.com").status_code == 429
+    assert send(account_client, "+919000000000", "phone").status_code == 429
 
 
-def test_asking_about_too_many_addresses_with_no_account_is_capped(
+def test_asking_about_too_many_phones_with_no_account_is_capped(
     asha, account_client, outbox, monkeypatch
 ):
     monkeypatch.setattr(settings, "OTP_RESEND_SECONDS", 0)
     for n in range(sign_in_guard.MAX_EMPTY_CODE_REQUESTS_PER_IP):
-        assert send(account_client, f"nobody{n}@example.com").status_code == 202
+        assert send(account_client, f"+9190000000{n:02d}", "phone").status_code == 202
 
     # Once capped, a real account is refused the same way, so the cap says
     # nothing about who has one.
@@ -211,7 +364,7 @@ def test_asking_about_too_many_addresses_with_no_account_is_capped(
         assert response.status_code == 429
         assert response.json()["detail"] == "Too many codes asked for. Try again in 15 minutes."
         assert int(response.headers["Retry-After"]) <= 15 * 60
-    assert outbox.codes == {}
+    assert outbox.codes == {} and outbox.emails == []
 
 
 def test_a_failed_send_is_a_503_and_leaves_no_code_behind(asha, account_client, outbox, db_session):

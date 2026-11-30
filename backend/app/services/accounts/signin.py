@@ -49,8 +49,10 @@ def request_code(db: Session, *, purpose: str, channel: str, destination: str, i
 
     A sign-in or reset code goes only to an email or phone with an account behind
     it, and the answer is the same when there is none, so these can't be used to
-    find out who shops here. Signing up has to say "you already have an account",
-    so what it can be asked about is capped per client instead.
+    find out who shops here. An email with no account is told so instead, by an
+    email that counts against the same limits as a code; a phone with none is
+    sent nothing. Signing up has to say "you already have an account", so what it
+    can be asked about is capped per client instead.
     """
     destination = otp.normalize_destination(channel, destination)
     # Waited out by every request, for an address with an account or without, so
@@ -64,8 +66,15 @@ def request_code(db: Session, *, purpose: str, channel: str, destination: str, i
         if holder is not None:
             _count_empty_request(db, ip)
             raise _account_exists(channel)
+    elif holder is None and channel == "email":
+        # No account, or a deleted one (whose email went with it). Only the
+        # inbox's owner reads the answer, so it can say so and point to signing
+        # up, and the API's answer stays the same as for a code.
+        return otp.send_no_account(db, purpose=purpose, destination=destination, ip=ip)
     elif holder is None or holder.status != "active":
-        # The same limits as a real send, then nothing: no message and no row.
+        # A phone with no account, or a blocked account: the same limits as a
+        # real send, then nothing, no message and no row. A text that isn't a
+        # code would need its own approved template.
         otp.check_limits(db, destination, ip)
         _count_empty_request(db, ip)
         return settings.OTP_RESEND_SECONDS

@@ -1,17 +1,29 @@
-"""The email that carries a one-time code: subject, plain text and HTML."""
+"""
+The email that carries a one-time code, and the one sent instead to an email with
+no account: subject, plain text and HTML.
+"""
 
 import re
 
 import pytest
 
-from app.services.accounts.otp_email import LIVE_SITE_URL, build_code_email, public_site_url
+from app.services.accounts.otp_email import (
+    LIVE_SITE_URL,
+    build_code_email,
+    build_no_account_email,
+    public_site_url,
+)
 
 CODE = "702185"
 SITE = "https://www.stomatalworld.app"
 
 
-def email(purpose="sign_in", minutes=10, site=SITE, code=CODE):
-    return build_code_email(code, purpose, minutes, site)
+def email(purpose="sign_in", minutes=10, site=SITE, code=CODE, production=True):
+    return build_code_email(code, purpose, minutes, site, production=production)
+
+
+def no_account(purpose="sign_in", site=SITE, production=True):
+    return build_no_account_email(purpose, site, production=production)
 
 
 @pytest.mark.parametrize(
@@ -110,12 +122,32 @@ def test_the_html_is_safe_for_email_clients():
     "configured",
     ["http://localhost:5173", "http://127.0.0.1:8000/", "http://[::1]:5173", "", "not a url"],
 )
-def test_a_development_address_never_reaches_a_customer(configured):
-    sent = email(site=configured)
-    assert public_site_url(configured) == LIVE_SITE_URL
-    for body in (sent.text, sent.html):
-        assert "localhost" not in body and "127.0.0.1" not in body and "[::1]" not in body
-        assert LIVE_SITE_URL in body
+def test_in_production_a_development_address_never_reaches_a_customer(configured):
+    assert public_site_url(configured, production=True) == LIVE_SITE_URL
+    for sent in (email(site=configured), no_account(site=configured)):
+        for body in (sent.text, sent.html):
+            assert "localhost" not in body and "127.0.0.1" not in body and "[::1]" not in body
+            assert LIVE_SITE_URL in body
+
+
+@pytest.mark.parametrize(
+    ("configured", "used"),
+    [
+        ("http://localhost:5173/", "http://localhost:5173"),
+        ("http://127.0.0.1:8000", "http://127.0.0.1:8000"),
+        ("http://[::1]:5173", "http://[::1]:5173"),
+    ],
+)
+def test_in_development_a_local_address_is_used_as_given(configured, used):
+    # So the owner can follow the links on the machine that sent them.
+    assert public_site_url(configured, production=False) == used
+    assert f'href="{used}"' in email(site=configured, production=False).html
+    assert f"{used}/login?mode=signup" in no_account(site=configured, production=False).text
+
+
+@pytest.mark.parametrize("configured", ["", "not a url", "ftp://example.com"])
+def test_anything_but_a_web_address_gives_way_to_the_live_shop_everywhere(configured):
+    assert public_site_url(configured, production=False) == LIVE_SITE_URL
 
 
 def test_a_real_site_address_is_used_as_given():
@@ -131,3 +163,56 @@ def test_whatever_goes_into_the_html_is_escaped():
     html = email(code="<b>1</b>").html
     assert "<b>1</b>" not in html
     assert "&lt;b&gt;1&lt;/b&gt;" in html
+
+
+# ---------------------------------------------------------------- no account
+
+
+@pytest.mark.parametrize(
+    ("purpose", "asked"),
+    [
+        ("sign_in", "asked to sign in to StomatalWorld with this email"),
+        (
+            "reset_password",
+            "asked to reset the password for a StomatalWorld account with this email",
+        ),
+    ],
+)
+def test_the_no_account_email_says_so_for_its_purpose(purpose, asked):
+    sent = no_account(purpose)
+    assert sent.subject == "No StomatalWorld account for this email"
+    assert sent.text.splitlines()[0] == "No account with this email"
+    assert f"{asked}, but there's no account for it." in sent.text
+    assert f"{asked}, but there&#x27;s no account for it." in sent.html
+    assert ">No account with this email</h1>" in sent.html
+    assert "<title>No account with this email | StomatalWorld</title>" in sent.html
+
+
+def test_the_no_account_email_points_to_signing_up_and_signing_in():
+    sent = no_account()
+    assert f"Create an account: {SITE}/login?mode=signup\n" in sent.text
+    assert f"Sign in another way: {SITE}/login\n" in sent.text
+    # The button first, then the plain link, then the shop in the footer.
+    assert re.findall(r'href="([^"]+)"', sent.html) == [
+        f"{SITE}/login?mode=signup",
+        f"{SITE}/login",
+        SITE,
+    ]
+    assert ">Create an account</a>" in sent.html
+    assert ">Sign in another way</a>" in sent.html
+
+
+def test_the_no_account_email_carries_no_code():
+    sent = no_account()
+    assert not re.search(r"\d{6}", sent.subject + sent.text)
+    assert 'class="sw-box sw-code"' not in sent.html
+    assert "If you didn't ask for this, you can ignore this email." in sent.text
+    assert "If you didn&#x27;t ask for this, you can ignore this email." in sent.html
+
+
+def test_the_no_account_email_is_safe_for_email_clients():
+    html = no_account().html
+    assert "<script" not in html.lower() and "<img" not in html.lower()
+    assert "@import" not in html and "url(" not in html
+    tables = re.findall(r"<table\b[^>]*>", html)
+    assert tables and all('role="presentation"' in table for table in tables)

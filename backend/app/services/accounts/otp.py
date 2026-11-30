@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.models.customer import OtpChallenge
 from app.services.accounts.contact import normalize_email, normalize_indian_phone
-from app.services.accounts.otp_email import build_code_email
+from app.services.accounts.otp_email import build_code_email, build_no_account_email
 from app.services.providers import get_email_sender, get_phone_otp_sender
 from app.services.providers.errors import DeliveryFailed
 
@@ -41,6 +41,11 @@ SIGN_UP = "sign_up"
 RESET_PASSWORD = "reset_password"
 VERIFY_EMAIL = "verify_email"
 VERIFY_PHONE = "verify_phone"
+# Not a code: the email sent instead of one when a sign-in or reset code is asked
+# for an email with no account. Its row is written so it counts against the same
+# limits as a code, and its hash is of a random token nobody is ever sent, so it
+# can never be answered (check_code also only ever looks at its own purpose).
+NO_ACCOUNT = "no_account"
 
 # One answer for a wrong, expired, used or exhausted code, so a guesser learns
 # nothing about which.
@@ -108,25 +113,34 @@ def send_code(
     try:
         _deliver(channel, destination, code, purpose)
     except DeliveryFailed:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="We couldn't send the code just now. Please try again.",
-        ) from None
+        raise _send_failed() from None
 
-    db.add(
-        OtpChallenge(
-            channel=carrier,
-            destination=destination,
-            purpose=purpose,
-            code_hash=_hash(purpose, carrier, destination, code),
-            expires_at=now + timedelta(minutes=settings.OTP_TTL_MINUTES),
-            ip=ip[:64],
-            user_id=user_id,
-            created_at=now,
-        )
+    _record(db, purpose, carrier, destination, code, ip, now, user_id=user_id)
+    return settings.OTP_RESEND_SECONDS
+
+
+def send_no_account(db: Session, *, purpose: str, destination: str, ip: str) -> int:
+    """
+    Tell an already-normalised email that it has no account, in place of the
+    sign-in or reset code asked for, and return the same seconds a code would.
+
+    It goes through everything a code does: the same limits first, the same 503
+    if the provider fails, and a row once it is sent. So an inbox can't be
+    flooded with these any more than with codes, and the cooldown that follows
+    is the same whether or not there is an account.
+    """
+    now = _now()
+    check_limits(db, destination, ip, now)
+
+    email = build_no_account_email(
+        purpose, settings.PUBLIC_SITE_URL, production=settings.is_production
     )
-    _forget_stale(db, now)
-    db.commit()
+    try:
+        get_email_sender().send(destination, email.subject, email.text, html=email.html)
+    except DeliveryFailed:
+        raise _send_failed() from None
+
+    _record(db, NO_ACCOUNT, "email", destination, secrets.token_hex(32), ip, now)
     return settings.OTP_RESEND_SECONDS
 
 
@@ -167,6 +181,34 @@ def consume(challenge: OtpChallenge) -> None:
 
 
 # ---------------------------------------------------------------- internals
+
+
+def _record(
+    db: Session,
+    purpose: str,
+    carrier: str,
+    destination: str,
+    code: str,
+    ip: str,
+    now: datetime,
+    *,
+    user_id: int | None = None,
+) -> None:
+    """Write down what was just sent, clear out old rows, and commit."""
+    db.add(
+        OtpChallenge(
+            channel=carrier,
+            destination=destination,
+            purpose=purpose,
+            code_hash=_hash(purpose, carrier, destination, code),
+            expires_at=now + timedelta(minutes=settings.OTP_TTL_MINUTES),
+            ip=ip[:64],
+            user_id=user_id,
+            created_at=now,
+        )
+    )
+    _forget_stale(db, now)
+    db.commit()
 
 
 def _new_code() -> str:
@@ -233,7 +275,11 @@ def _deliver(channel: str, destination: str, code: str, purpose: str) -> None:
         return
 
     email = build_code_email(
-        code, purpose, settings.OTP_TTL_MINUTES, settings.PUBLIC_SITE_URL
+        code,
+        purpose,
+        settings.OTP_TTL_MINUTES,
+        settings.PUBLIC_SITE_URL,
+        production=settings.is_production,
     )
     get_email_sender().send(destination, email.subject, email.text, html=email.html)
 
@@ -252,6 +298,15 @@ def wrong_code() -> HTTPException:
     # Also raised by signin for a code that checks out but leads to no account,
     # so that case reads exactly like a bad guess.
     return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=WRONG_CODE)
+
+
+def _send_failed() -> HTTPException:
+    # The same for a code and for the no-account email, so a failure gives
+    # nothing away either.
+    return HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="We couldn't send the code just now. Please try again.",
+    )
 
 
 def _unprocessable(message: str) -> HTTPException:

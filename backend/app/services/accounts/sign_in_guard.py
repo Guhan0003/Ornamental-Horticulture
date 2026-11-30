@@ -7,9 +7,11 @@ Two things are counted, in the sign_in_failures table:
   many addresses) and per client address (so one client can't spray guesses
   across many accounts). A locked email or phone is shut out of password sign-in
   only: its owner can still sign in with a code, or reset the password.
-- Code requests that sent nothing, per client address: an email or phone with no
-  account behind it when signing in, or one already taken when signing up. Both
-  say something about who shops here, so how many a client may ask about is capped.
+- Code requests that sent nothing, per client address: a phone with no account
+  behind it, or a blocked account, when signing in, or an email or phone already
+  taken when signing up. Each says something about who shops here, so how many a
+  client may ask about is capped. (An email with no account is sent an email
+  saying so, which counts against the code limits in otp like a code.)
 
 Counts live in the database, as in login_guard, because the API runs as serverless
 functions: a counter in memory resets whenever a new instance answers.
