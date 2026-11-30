@@ -77,6 +77,10 @@ class User(Base):
     last_login_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # A bcrypt hash (app.core.security), never the password. Empty for accounts
+    # that came in with Google or a code before passwords existed: they sign in
+    # those ways, or set one with "forgot password".
+    password_hash: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
 
 class UserIdentity(Base):
@@ -142,7 +146,7 @@ class OtpChallenge(Base):
     channel: Mapped[str] = mapped_column(String(10))
     # the lowercased email or the E.164 phone the code went to
     destination: Mapped[str] = mapped_column(String(254), index=True)
-    # sign_in / verify_email / verify_phone
+    # sign_in / sign_up / reset_password / verify_email / verify_phone
     purpose: Mapped[str] = mapped_column(String(20))
     code_hash: Mapped[str] = mapped_column(String(64))
     attempts: Mapped[int] = mapped_column(Integer, default=0)
@@ -221,3 +225,25 @@ class UserConsent(Base):
     version: Mapped[str] = mapped_column(String(40))
     accepted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     ip: Mapped[str] = mapped_column(String(64), default="")
+
+
+class SignInFailure(Base):
+    """
+    Refused customer sign-in attempts, counted per key, so passwords can't be
+    worked through and the code routes can't be used to list who shops here.
+
+    Kept in the database, like login_attempts and otp_challenges, because the API
+    runs as serverless functions and a counter in memory forgets. The key says
+    what is counted (app/services/accounts/sign_in_guard.py): one client address,
+    or one email or phone, held only as an HMAC so this table names nobody.
+    """
+
+    __tablename__ = "sign_in_failures"
+
+    key: Mapped[str] = mapped_column(String(80), primary_key=True)
+    failures: Mapped[int] = mapped_column(Integer, default=0)
+    last_failure_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    # Set once the allowance runs out; null while this key may still try.
+    locked_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )

@@ -4,8 +4,16 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 
-from app.models.customer import Address, OtpChallenge, User, UserConsent, UserIdentity, UserSession
-from app.services.accounts import consent
+from app.models.customer import (
+    Address,
+    OtpChallenge,
+    SignInFailure,
+    User,
+    UserConsent,
+    UserIdentity,
+    UserSession,
+)
+from app.services.accounts import consent, passwords, sign_in_guard
 
 ME = "/api/v1/account/me"
 
@@ -275,6 +283,16 @@ def test_export_holds_everything_and_no_secrets(account_client, make_customer, d
     assert user.public_id not in text
 
 
+def test_export_never_holds_the_password(account_client, make_customer):
+    hashed = passwords.new_hash("green-fern-42")
+    _, headers = make_customer(email="asha@example.com", password_hash=hashed)
+
+    response = account_client.get(f"{ME}/export", headers=headers)
+    assert response.status_code == 200
+    assert hashed not in response.text
+    assert "password" not in response.text
+
+
 # ------------------------------------------------------------------ deletion
 
 
@@ -364,6 +382,33 @@ def test_delete_anonymises_everything(account_client, make_customer, db_session)
     other_addresses = account_client.get("/api/v1/account/addresses", headers=other_headers)
     assert other_addresses.status_code == 200
     assert other_addresses.json()[0]["line1"] == ADDRESS["line1"]
+
+
+def test_delete_clears_the_password_and_its_failed_attempts(
+    account_client, make_customer, db_session
+):
+    user, headers = make_customer(
+        email="asha@example.com",
+        phone_e164="+919876543210",
+        password_hash=passwords.new_hash("green-fern-42"),
+    )
+    now = _now()
+    mine = [
+        sign_in_guard.password_account_key("asha@example.com"),
+        sign_in_guard.password_account_key("+919876543210"),
+    ]
+    someone_else = sign_in_guard.password_account_key("ravi@example.com")
+    for key in [*mine, someone_else]:
+        db_session.add(SignInFailure(key=key, failures=2, last_failure_at=now))
+    db_session.commit()
+
+    response = account_client.request("DELETE", ME, headers=headers, json={"confirm": "DELETE"})
+    assert response.status_code == 204
+
+    db_session.expire_all()
+    assert db_session.get(User, user.id).password_hash is None
+    assert [db_session.get(SignInFailure, key) for key in mine] == [None, None]
+    assert db_session.get(SignInFailure, someone_else) is not None
 
 
 def test_the_old_token_stops_working(account_client, make_customer):

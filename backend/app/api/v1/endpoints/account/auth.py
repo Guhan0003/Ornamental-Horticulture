@@ -1,5 +1,6 @@
 """
-Customer sign-in: Google, one-time codes, and the sessions they open.
+Customer sign-in: signing up, passwords, one-time codes, Google, and the
+sessions they open.
 
 Thin on purpose: the rules live in app/services/accounts/. A sign-in answers with
 a short access token in the body and the long refresh token in an HttpOnly
@@ -20,9 +21,13 @@ from app.schemas.account_auth import (
     CodeSent,
     CodeSignIn,
     GoogleSignIn,
+    PasswordReset,
+    PasswordSignIn,
     SignedIn,
+    SignInCodeRequest,
+    SignUp,
 )
-from app.services.accounts import google, otp, sessions, signin
+from app.services.accounts import google, sessions, signin
 from app.services.login_guard import client_key
 
 router = APIRouter()
@@ -40,32 +45,61 @@ def sign_in_with_google(body: GoogleSignIn, request: Request, response: Response
 
 
 @router.post("/otp/send", response_model=CodeSent, status_code=status.HTTP_202_ACCEPTED)
-def send_sign_in_code(body: CodeRequest, request: Request, db: DbSession):
-    # Sent whether or not an account exists, and answered the same either way,
-    # so this route can't be used to find out who shops here.
-    destination = otp.normalize_destination(body.channel, body.destination)
-    resend_after = otp.send_code(
+def send_sign_in_code(body: SignInCodeRequest, request: Request, db: DbSession):
+    resend_after = signin.request_code(
         db,
-        purpose=otp.SIGN_IN,
+        purpose=body.purpose,
         channel=body.channel,
-        destination=destination,
+        destination=body.destination,
         ip=client_key(request),
     )
     return CodeSent(resend_after=resend_after)
 
 
+@router.post("/signup", response_model=SignedIn)
+def sign_up(body: SignUp, request: Request, response: Response, db: DbSession):
+    user = signin.sign_up(
+        db,
+        name=body.name,
+        email=body.email,
+        phone=body.phone,
+        password=body.password,
+        email_code=body.email_code,
+        phone_code=body.phone_code,
+        accept_terms=body.accept_terms,
+        ip=client_key(request),
+    )
+    return _open_session(db, request, response, user, is_new=True)
+
+
+@router.post("/login", response_model=SignedIn)
+def sign_in_with_password(
+    body: PasswordSignIn, request: Request, response: Response, db: DbSession
+):
+    user = signin.sign_in_with_password(
+        db, identifier=body.identifier, password=body.password, ip=client_key(request)
+    )
+    return _open_session(db, request, response, user, is_new=False)
+
+
 @router.post("/otp/verify", response_model=SignedIn)
 def sign_in_with_code(body: CodeSignIn, request: Request, response: Response, db: DbSession):
-    user, is_new = signin.sign_in_with_code(
+    user = signin.sign_in_with_code(
+        db, channel=body.channel, destination=body.destination, code=body.code
+    )
+    return _open_session(db, request, response, user, is_new=False)
+
+
+@router.post("/password/reset", response_model=SignedIn)
+def reset_password(body: PasswordReset, request: Request, response: Response, db: DbSession):
+    user = signin.reset_password(
         db,
         channel=body.channel,
         destination=body.destination,
         code=body.code,
-        accept_terms=body.accept_terms,
-        name=body.name,
-        ip=client_key(request),
+        password=body.password,
     )
-    return _open_session(db, request, response, user, is_new)
+    return _open_session(db, request, response, user, is_new=False)
 
 
 @router.post("/refresh", response_model=SignedIn)
@@ -130,8 +164,8 @@ def _open_session(
     db: DbSession, request: Request, response: Response, user: User, is_new: bool
 ) -> SignedIn:
     token = sessions.start(db, user, request)
-    # One commit for the account, its consent, the used code and the session, so
-    # a failure part-way leaves none of them behind.
+    # One commit for the account, its consent, the used codes, a new password and
+    # the session, so a failure part-way leaves none of them behind.
     db.commit()
     sessions.set_cookie(response, token)
     access_token, expires_in = sessions.access_token_for(user)

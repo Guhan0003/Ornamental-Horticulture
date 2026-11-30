@@ -3,9 +3,9 @@ Deleting a customer's account, as India's DPDP Act 2023 lets them ask.
 
 The users row stays, because orders will point at it and the shop's books have
 to keep adding up. Everything that says who the person was goes: name, email,
-phone, photo, the Google link, every saved address's door and phone number, and
-every code ever sent to them, and their cart and saved plants. Every signed-in
-device is signed out.
+phone, photo, password, the Google link, every saved address's door and phone
+number, every code ever sent to them and every failed password counted against
+them, and their cart and saved plants. Every signed-in device is signed out.
 
 Two things are kept on purpose. Consent records, because they are the shop's
 legal proof of what was agreed to and when. And each address's city, state and
@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from app.models.customer import Address, OtpChallenge, User, UserIdentity, UserSession
 from app.services import cart, wishlist
+from app.services.accounts import sign_in_guard
 
 
 def _now() -> datetime:
@@ -38,6 +39,10 @@ def delete_account(db: Session, user: User) -> None:
     # needs them once the account is gone. (A deleted account's codes no longer
     # count towards anyone's sending limits, which is right: the address is free.)
     db.execute(delete(OtpChallenge).where(mine))
+    # Likewise any failed passwords counted against them, keyed by the same two.
+    sign_in_guard.forget(
+        db, [sign_in_guard.password_account_key(value) for value in destinations]
+    )
 
     db.execute(delete(UserIdentity).where(UserIdentity.user_id == user.id))
 
@@ -72,5 +77,6 @@ def delete_account(db: Session, user: User) -> None:
     user.phone_verified_at = None
     user.avatar_url = ""
     user.marketing_opt_in = False
+    user.password_hash = None
 
     db.commit()

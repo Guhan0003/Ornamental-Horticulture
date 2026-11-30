@@ -26,21 +26,49 @@ class CodeRequest(BaseModel):
     destination: str = Field(min_length=1, max_length=254)
 
 
+class SignInCodeRequest(CodeRequest):
+    # What the code is for. A sign-up code goes only where there is no account
+    # yet; a sign-in or reset code only where there is one.
+    purpose: Literal["sign_in", "sign_up", "reset_password"] = "sign_in"
+
+
 class CodeSent(BaseModel):
     sent: bool = True
     # Seconds before another code may be asked for, so the shop can count down.
     resend_after: int
 
 
-class CodeSignIn(CodeRequest):
-    code: str = Field(min_length=1, max_length=12)
-    # Only looked at when the code creates a new account.
-    accept_terms: bool = False
-    name: str = Field(default="", max_length=120)
-
-
 class CodeConfirm(CodeRequest):
     code: str = Field(min_length=1, max_length=12)
+
+
+class CodeSignIn(CodeConfirm):
+    """Sign in with a code. Anything else sent (the old name, accept_terms) is ignored."""
+
+
+# The names, contacts and passwords below have no limits here: the services check
+# them, so a customer who breaks a rule gets the one sentence the shop shows, not
+# pydantic's list of errors.
+
+
+class SignUp(BaseModel):
+    name: str
+    email: str
+    phone: str
+    password: str
+    email_code: str = Field(min_length=1, max_length=12)
+    phone_code: str = Field(min_length=1, max_length=12)
+    accept_terms: bool = False
+
+
+class PasswordSignIn(BaseModel):
+    # An email, or an Indian mobile number in any of the forms customers type.
+    identifier: str
+    password: str
+
+
+class PasswordReset(CodeConfirm):
+    password: str
 
 
 class AccountUser(BaseModel):

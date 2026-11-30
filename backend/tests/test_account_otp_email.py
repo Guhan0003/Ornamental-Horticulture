@@ -27,6 +27,16 @@ def email(purpose="sign_in", minutes=10, site=SITE, code=CODE):
             f"{CODE} is your StomatalWorld confirmation code",
             f"Your StomatalWorld confirmation code is: {CODE}",
         ),
+        (
+            "sign_up",
+            f"{CODE} is your StomatalWorld confirmation code",
+            f"Your StomatalWorld confirmation code is: {CODE}",
+        ),
+        (
+            "reset_password",
+            f"{CODE} is your StomatalWorld password reset code",
+            f"Your StomatalWorld password reset code is: {CODE}",
+        ),
     ],
 )
 def test_the_code_leads_the_subject_and_the_text(purpose, subject, first_line):
@@ -37,7 +47,12 @@ def test_the_code_leads_the_subject_and_the_text(purpose, subject, first_line):
 
 
 @pytest.mark.parametrize(
-    ("purpose", "heading"), [("sign_in", "Your sign-in code"), ("verify_email", "Confirm your email")]
+    ("purpose", "heading"),
+    [
+        ("sign_in", "Your sign-in code"),
+        ("verify_email", "Confirm your email"),
+        ("reset_password", "Reset your password"),
+    ],
 )
 def test_the_html_has_the_heading_for_its_purpose(purpose, heading):
     html = email(purpose).html

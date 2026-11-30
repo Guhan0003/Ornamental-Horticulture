@@ -15,8 +15,10 @@ from html import escape
 from typing import NamedTuple
 from urllib.parse import urlsplit
 
-# otp.SIGN_IN. otp imports this module, so it can't be imported back here.
+# otp.SIGN_IN and otp.RESET_PASSWORD. otp imports this module, so it can't be
+# imported back here.
 _SIGN_IN = "sign_in"
+_RESET_PASSWORD = "reset_password"
 
 SHOP_NAME = "StomatalWorld"
 # The line under the name on the home page (frontend/src/pages/Home.jsx).
@@ -50,21 +52,42 @@ class CodeEmail(NamedTuple):
     html: str
 
 
+class _Wording(NamedTuple):
+    kind: str
+    in_subject: str
+    heading: str
+    lead: str
+
+
+# Signing up proves an email the same way adding one to an account does, so both
+# read as a confirmation.
+_CONFIRMING = _Wording(
+    "confirmation code",
+    "confirmation code",
+    "Confirm your email",
+    "Enter this code to confirm this email address.",
+)
+_WORDING = {
+    _SIGN_IN: _Wording("sign-in code", "code", "Your sign-in code", "Enter this code to sign in."),
+    _RESET_PASSWORD: _Wording(
+        "password reset code",
+        "password reset code",
+        "Reset your password",
+        "Enter this code to choose a new password.",
+    ),
+}
+
+
 def build_code_email(code: str, purpose: str, ttl_minutes: int, site_url: str) -> CodeEmail:
     """The subject, plain text and HTML for one code."""
-    signing_in = purpose == _SIGN_IN
-    kind = "sign-in code" if signing_in else "confirmation code"
-    subject = (
-        f"{code} is your {SHOP_NAME} code"
-        if signing_in
-        else f"{code} is your {SHOP_NAME} confirmation code"
-    )
+    wording = _WORDING.get(purpose, _CONFIRMING)
+    subject = f"{code} is your {SHOP_NAME} {wording.in_subject}"
     lasts = f"It works for {ttl_minutes} minute{'s' if ttl_minutes != 1 else ''}."
     ignore = "If you didn't ask for this, you can ignore this email."
     site = public_site_url(site_url)
 
     text = (
-        f"Your {SHOP_NAME} {kind} is: {code}\n"
+        f"Your {SHOP_NAME} {wording.kind} is: {code}\n"
         "\n"
         f"{lasts}\n"
         "\n"
@@ -75,12 +98,8 @@ def build_code_email(code: str, purpose: str, ttl_minutes: int, site_url: str) -
     )
     html = _html(
         code=code,
-        heading="Your sign-in code" if signing_in else "Confirm your email",
-        lead=(
-            "Enter this code to sign in."
-            if signing_in
-            else "Enter this code to confirm this email address."
-        ),
+        heading=wording.heading,
+        lead=wording.lead,
         lasts=lasts,
         ignore=ignore,
         preheader=f"{code} is your code. {lasts}",

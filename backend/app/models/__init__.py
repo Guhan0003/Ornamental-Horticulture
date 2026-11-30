@@ -2,6 +2,7 @@ from app.models.cart import Cart, CartItem, WishlistItem
 from app.models.customer import (
     Address,
     OtpChallenge,
+    SignInFailure,
     User,
     UserConsent,
     UserIdentity,
@@ -25,6 +26,7 @@ __all__ = [
     "PlantVariant",
     "PlantView",
     "RetiredSlug",
+    "SignInFailure",
     "SiteSetting",
     "User",
     "UserConsent",

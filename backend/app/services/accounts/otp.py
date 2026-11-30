@@ -36,6 +36,9 @@ LIMIT_WINDOW = timedelta(hours=1)
 KEEP_ROWS_FOR = timedelta(days=1)
 
 SIGN_IN = "sign_in"
+# Proving an email or phone before the account that will hold it exists.
+SIGN_UP = "sign_up"
+RESET_PASSWORD = "reset_password"
 VERIFY_EMAIL = "verify_email"
 VERIFY_PHONE = "verify_phone"
 
@@ -98,7 +101,7 @@ def send_code(
     count against the customer's limits either.
     """
     now = _now()
-    _check_limits(db, destination, ip, now)
+    check_limits(db, destination, ip, now)
 
     code = _new_code()
     carrier = stored_channel(channel)
@@ -147,13 +150,13 @@ def check_code(
     """
     challenge = _newest_live(db, purpose, destination, user_id)
     if challenge is None or challenge.attempts >= settings.OTP_MAX_ATTEMPTS:
-        raise _wrong_code()
+        raise wrong_code()
 
     expected = _hash(purpose, challenge.channel, destination, code.strip())
     if not hmac.compare_digest(expected, challenge.code_hash):
         challenge.attempts += 1
         db.commit()
-        raise _wrong_code()
+        raise wrong_code()
 
     return challenge
 
@@ -191,8 +194,12 @@ def _newest_live(
     return db.scalar(query.order_by(OtpChallenge.created_at.desc(), OtpChallenge.id.desc()))
 
 
-def _check_limits(db: Session, destination: str, ip: str, now: datetime) -> None:
-    """Refuse with a 429 before a code is made, if this one would be one too many."""
+def check_limits(db: Session, destination: str, ip: str, now: datetime | None = None) -> None:
+    """
+    Refuse with a 429 before a code is made, if this one would be one too many.
+    Also run when no code is going out at all, so that answer comes the same way.
+    """
+    now = now or _now()
     latest = db.scalar(
         select(func.max(OtpChallenge.created_at)).where(
             OtpChallenge.destination == destination
@@ -241,7 +248,9 @@ def _forget_stale(db: Session, now: datetime) -> None:
     ).delete(synchronize_session=False)
 
 
-def _wrong_code() -> HTTPException:
+def wrong_code() -> HTTPException:
+    # Also raised by signin for a code that checks out but leads to no account,
+    # so that case reads exactly like a bad guess.
     return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=WRONG_CODE)
 
 

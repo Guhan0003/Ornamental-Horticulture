@@ -38,17 +38,19 @@ def outbox(monkeypatch):
     return box
 
 
+@pytest.fixture
+def asha(make_customer):
+    """A customer to sign in as: a code only ever signs in to an account that exists."""
+    user, _ = make_customer(email=EMAIL)
+    return user
+
+
 def sign_in(client, outbox, email=EMAIL) -> dict:
     """Sign in with an email code, as a real customer would. Returns the body."""
     client.post(f"{AUTH}/otp/send", json={"channel": "email", "destination": email})
     response = client.post(
         f"{AUTH}/otp/verify",
-        json={
-            "channel": "email",
-            "destination": email,
-            "code": outbox.codes[email],
-            "accept_terms": True,
-        },
+        json={"channel": "email", "destination": email, "code": outbox.codes[email]},
     )
     assert response.status_code == 200, response.text
     return response.json()
@@ -61,12 +63,11 @@ def bearer(body: dict) -> dict:
 # ---------------------------------------------------------------- the cookie
 
 
-def test_the_refresh_cookie_is_httponly_lax_and_scoped(account_client, outbox):
+def test_the_refresh_cookie_is_httponly_lax_and_scoped(asha, account_client, outbox):
     account_client.post(f"{AUTH}/otp/send", json={"channel": "email", "destination": EMAIL})
     response = account_client.post(
         f"{AUTH}/otp/verify",
-        json={"channel": "email", "destination": EMAIL, "code": outbox.codes[EMAIL],
-              "accept_terms": True},
+        json={"channel": "email", "destination": EMAIL, "code": outbox.codes[EMAIL]},
     )
     cookie = response.headers["set-cookie"]
 
@@ -88,7 +89,7 @@ def test_the_cookie_is_secure_in_production(monkeypatch):
     assert "Secure" in response.headers["set-cookie"]
 
 
-def test_only_a_hash_of_the_refresh_token_is_stored(account_client, outbox, db_session):
+def test_only_a_hash_of_the_refresh_token_is_stored(asha, account_client, outbox, db_session):
     sign_in(account_client, outbox)
     token = account_client.cookies["sw_refresh"]
     row = db_session.scalar(select(UserSession))
@@ -101,7 +102,9 @@ def test_only_a_hash_of_the_refresh_token_is_stored(account_client, outbox, db_s
 # ---------------------------------------------------------------- refresh
 
 
-def test_refresh_hands_out_a_new_token_and_retires_the_old_one(account_client, outbox, db_session):
+def test_refresh_hands_out_a_new_token_and_retires_the_old_one(
+    asha, account_client, outbox, db_session
+):
     signed_in = sign_in(account_client, outbox)
     old = account_client.cookies["sw_refresh"]
 
@@ -119,7 +122,7 @@ def test_refresh_hands_out_a_new_token_and_retires_the_old_one(account_client, o
     assert account_client.post(f"{AUTH}/logout-all", headers=bearer(body)).status_code == 204
 
 
-def test_an_old_refresh_token_stops_working(account_client, outbox):
+def test_an_old_refresh_token_stops_working(asha, account_client, outbox):
     sign_in(account_client, outbox)
     old = account_client.cookies["sw_refresh"]
     assert account_client.post(f"{AUTH}/refresh").status_code == 200
@@ -137,7 +140,7 @@ def test_refresh_without_a_cookie_is_refused(account_client):
     assert account_client.post(f"{AUTH}/refresh").status_code == 401
 
 
-def test_an_expired_session_is_refused(account_client, outbox, db_session):
+def test_an_expired_session_is_refused(asha, account_client, outbox, db_session):
     sign_in(account_client, outbox)
     row = db_session.scalar(select(UserSession))
     row.expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
@@ -146,7 +149,7 @@ def test_an_expired_session_is_refused(account_client, outbox, db_session):
     assert account_client.post(f"{AUTH}/refresh").status_code == 401
 
 
-def test_refresh_is_refused_for_a_blocked_customer(account_client, outbox, db_session):
+def test_refresh_is_refused_for_a_blocked_customer(asha, account_client, outbox, db_session):
     sign_in(account_client, outbox)
     user = db_session.scalar(select(User))
     user.status = "blocked"
@@ -162,7 +165,7 @@ def test_refresh_is_refused_for_a_blocked_customer(account_client, outbox, db_se
 # ---------------------------------------------------------------- signing out
 
 
-def test_logout_signs_this_device_out(account_client, outbox, db_session):
+def test_logout_signs_this_device_out(asha, account_client, outbox, db_session):
     sign_in(account_client, outbox)
     token = account_client.cookies["sw_refresh"]
 
@@ -177,7 +180,7 @@ def test_logout_signs_this_device_out(account_client, outbox, db_session):
     assert account_client.post(f"{AUTH}/refresh").status_code == 401
 
 
-def test_logout_twice_or_without_a_cookie_is_fine(account_client, outbox):
+def test_logout_twice_or_without_a_cookie_is_fine(asha, account_client, outbox):
     sign_in(account_client, outbox)
     assert account_client.post(f"{AUTH}/logout").status_code == 204
     assert account_client.post(f"{AUTH}/logout").status_code == 204
@@ -185,7 +188,7 @@ def test_logout_twice_or_without_a_cookie_is_fine(account_client, outbox):
     assert account_client.post(f"{AUTH}/logout").status_code == 204
 
 
-def test_logout_all_signs_out_every_device(db_session, outbox, monkeypatch):
+def test_logout_all_signs_out_every_device(asha, db_session, outbox, monkeypatch):
     from app.db.session import get_db
 
     monkeypatch.setattr(settings, "ACCOUNTS_ENABLED", True)
@@ -252,6 +255,8 @@ def test_a_customer_changes_their_email(account_client, outbox, make_customer, d
 
 
 def test_a_sign_in_code_cannot_verify_a_contact(account_client, outbox, make_customer):
+    # A sign-in code goes only to a phone with an account behind it.
+    make_customer(email="ravi@example.com", phone_e164=PHONE)
     _, headers = make_customer(email=EMAIL)
     account_client.post(f"{AUTH}/otp/send", json={"channel": "phone", "destination": PHONE})
     response = account_client.post(

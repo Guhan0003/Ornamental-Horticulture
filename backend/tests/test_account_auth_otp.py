@@ -1,4 +1,9 @@
-"""Signing in with a one-time code sent to an email or a phone."""
+"""
+Signing in with a one-time code sent to an email or a phone.
+
+A code only ever signs in to an account that exists: making one is /signup's job
+(test_account_auth_passwords.py).
+"""
 
 import logging
 import re
@@ -11,7 +16,7 @@ from sqlalchemy import func, select
 from app.core.config import settings
 from app.main import create_app
 from app.models.customer import OtpChallenge, User, UserConsent, UserSession
-from app.services.accounts import otp
+from app.services.accounts import otp, sign_in_guard
 from app.services.providers.errors import DeliveryFailed
 
 SEND = "/api/v1/account/auth/otp/send"
@@ -48,8 +53,15 @@ def outbox(monkeypatch):
     return box
 
 
-def send(client, destination=EMAIL, channel="email"):
-    return client.post(SEND, json={"channel": channel, "destination": destination})
+@pytest.fixture
+def asha(make_customer):
+    """The customer most tests sign in as: a sign-in code goes only to an account."""
+    user, _ = make_customer(email=EMAIL, phone_e164=PHONE)
+    return user
+
+
+def send(client, destination=EMAIL, channel="email", **extra):
+    return client.post(SEND, json={"channel": channel, "destination": destination, **extra})
 
 
 def verify(client, code, destination=EMAIL, channel="email", **extra):
@@ -77,7 +89,7 @@ def count(db_session, model) -> int:
 # ---------------------------------------------------------------- sending
 
 
-def test_a_code_is_sent_and_only_its_hmac_is_kept(account_client, outbox, db_session):
+def test_a_code_is_sent_and_only_its_hmac_is_kept(asha, account_client, outbox, db_session):
     response = send(account_client, " Asha@Example.com ")
 
     assert response.status_code == 202
@@ -91,7 +103,7 @@ def test_a_code_is_sent_and_only_its_hmac_is_kept(account_client, outbox, db_ses
     assert len(row.code_hash) == 64
 
 
-def test_the_email_is_short_and_says_what_to_do_if_unexpected(account_client, outbox):
+def test_the_email_is_short_and_says_what_to_do_if_unexpected(asha, account_client, outbox):
     send(account_client)
     to, subject, text, html = outbox.emails[0]
     code = outbox.codes[EMAIL]
@@ -104,25 +116,25 @@ def test_the_email_is_short_and_says_what_to_do_if_unexpected(account_client, ou
     assert html is not None and code in html and "Your sign-in code" in html
 
 
-def test_the_console_sender_prints_the_code(account_client, caplog, db_session):
+def test_the_console_sender_prints_the_code(asha, account_client, caplog, db_session):
     with caplog.at_level(logging.WARNING, logger="stomatalworld.console_sender"):
         assert send(account_client, "98765 43210", channel="phone").status_code == 202
 
     code = re.search(r"code=(\d+)", caplog.text).group(1)
     assert challenge(db_session, PHONE).channel == "sms"
-    response = verify(account_client, code, "098765-43210", "phone", accept_terms=True)
+    response = verify(account_client, code, "098765-43210", "phone")
     assert response.status_code == 200, response.text
     assert response.json()["user"]["phone"] == PHONE
 
 
 def test_a_phone_code_is_recorded_as_whatsapp_when_whatsapp_sends_it(
-    account_client, outbox, db_session, monkeypatch
+    asha, account_client, outbox, db_session, monkeypatch
 ):
     monkeypatch.setattr(settings, "PHONE_OTP_PROVIDER", "whatsapp")
     send(account_client, PHONE, "phone")
     assert challenge(db_session, PHONE).channel == "whatsapp"
     # The code still checks out: the hash is made with the channel it was sent on.
-    response = verify(account_client, outbox.codes[PHONE], PHONE, "phone", accept_terms=True)
+    response = verify(account_client, outbox.codes[PHONE], PHONE, "phone")
     assert response.status_code == 200
 
 
@@ -136,19 +148,73 @@ def test_a_bad_destination_gets_a_plain_sentence(account_client, outbox, channel
     assert isinstance(response.json()["detail"], str)
 
 
-def test_the_answer_is_the_same_whether_or_not_an_account_exists(
-    account_client, outbox, make_customer
+@pytest.mark.parametrize("purpose", ["sign_in", "reset_password"])
+def test_no_account_gets_the_same_answer_and_nothing_is_sent(
+    asha, account_client, outbox, db_session, purpose
 ):
-    make_customer(email=EMAIL)
-    known = send(account_client, EMAIL)
-    unknown = send(account_client, "nobody@example.com")
+    known = send(account_client, EMAIL, purpose=purpose)
+    unknown = send(account_client, "nobody@example.com", purpose=purpose)
+    unknown_phone = send(account_client, "+919000000000", "phone", purpose=purpose)
 
-    assert known.status_code == unknown.status_code == 202
-    assert known.json() == unknown.json()
-    assert set(outbox.codes) == {EMAIL, "nobody@example.com"}
+    assert known.status_code == unknown.status_code == unknown_phone.status_code == 202
+    assert known.json() == unknown.json() == unknown_phone.json()
+    # Only the real account got a code, and only its code was written down.
+    assert set(outbox.codes) == {EMAIL}
+    assert [row.destination for row in db_session.scalars(select(OtpChallenge))] == [EMAIL]
 
 
-def test_a_failed_send_is_a_503_and_leaves_no_code_behind(account_client, outbox, db_session):
+def test_purpose_defaults_to_sign_in(asha, account_client, outbox, db_session):
+    send(account_client)
+    assert challenge(db_session).purpose == "sign_in"
+
+
+@pytest.mark.parametrize("status_", ["blocked", "deleted"])
+def test_a_blocked_or_deleted_account_is_sent_nothing(
+    account_client, outbox, make_customer, db_session, status_
+):
+    make_customer(email=EMAIL, status=status_)
+    assert send(account_client).status_code == 202
+    assert outbox.codes == {}
+    assert count(db_session, OtpChallenge) == 0
+
+
+def test_no_account_still_waits_out_the_cooldown(account_client, outbox, db_session):
+    # The limits run whether or not a code goes out, so a client over them is
+    # told so either way.
+    now = datetime.now(timezone.utc)
+    db_session.add(
+        OtpChallenge(
+            channel="email",
+            destination="nobody@example.com",
+            purpose="sign_up",
+            code_hash="0" * 64,
+            expires_at=now + timedelta(minutes=10),
+            ip="testclient",
+            created_at=now,
+        )
+    )
+    db_session.commit()
+    assert send(account_client, "nobody@example.com").status_code == 429
+
+
+def test_asking_about_too_many_addresses_with_no_account_is_capped(
+    asha, account_client, outbox, monkeypatch
+):
+    monkeypatch.setattr(settings, "OTP_RESEND_SECONDS", 0)
+    for n in range(sign_in_guard.MAX_EMPTY_CODE_REQUESTS_PER_IP):
+        assert send(account_client, f"nobody{n}@example.com").status_code == 202
+
+    # Once capped, a real account is refused the same way, so the cap says
+    # nothing about who has one.
+    for destination in ("someone@example.com", EMAIL):
+        response = send(account_client, destination)
+        assert response.status_code == 429
+        assert response.json()["detail"] == "Too many codes asked for. Try again in 15 minutes."
+        assert int(response.headers["Retry-After"]) <= 15 * 60
+    assert outbox.codes == {}
+
+
+def test_a_failed_send_is_a_503_and_leaves_no_code_behind(asha, account_client, outbox, db_session):
     outbox.fail = True
     response = send(account_client)
 
@@ -164,7 +230,7 @@ def test_a_failed_send_is_a_503_and_leaves_no_code_behind(account_client, outbox
 # ---------------------------------------------------------------- limits
 
 
-def test_a_second_code_inside_the_cooldown_is_refused(account_client, outbox):
+def test_a_second_code_inside_the_cooldown_is_refused(asha, account_client, outbox):
     assert send(account_client).status_code == 202
     response = send(account_client)
 
@@ -173,7 +239,7 @@ def test_a_second_code_inside_the_cooldown_is_refused(account_client, outbox):
     assert int(response.headers["Retry-After"]) <= settings.OTP_RESEND_SECONDS
 
 
-def test_the_cooldown_passes(account_client, outbox, db_session):
+def test_the_cooldown_passes(asha, account_client, outbox, db_session):
     send(account_client)
     row = challenge(db_session)
     row.created_at = datetime.now(timezone.utc) - timedelta(seconds=settings.OTP_RESEND_SECONDS + 1)
@@ -181,7 +247,9 @@ def test_the_cooldown_passes(account_client, outbox, db_session):
     assert send(account_client).status_code == 202
 
 
-def test_five_codes_an_hour_per_destination(account_client, outbox, monkeypatch):
+def test_five_codes_an_hour_per_destination(
+    asha, account_client, outbox, make_customer, monkeypatch
+):
     monkeypatch.setattr(settings, "OTP_RESEND_SECONDS", 0)
     for _ in range(otp.MAX_CODES_PER_DESTINATION_PER_HOUR):
         assert send(account_client).status_code == 202
@@ -190,20 +258,22 @@ def test_five_codes_an_hour_per_destination(account_client, outbox, monkeypatch)
     assert response.status_code == 429
     assert "Try again in 60 minutes." in response.json()["detail"]
     # Someone else's inbox is unaffected.
+    make_customer(email="ravi@example.com")
     assert send(account_client, "ravi@example.com").status_code == 202
 
 
 def test_twenty_codes_an_hour_per_client(account_client, outbox, monkeypatch):
     monkeypatch.setattr(settings, "OTP_RESEND_SECONDS", 0)
     for n in range(otp.MAX_CODES_PER_IP_PER_HOUR):
-        assert send(account_client, f"shopper{n}@example.com").status_code == 202
+        response = send(account_client, f"shopper{n}@example.com", purpose="sign_up")
+        assert response.status_code == 202
 
-    response = send(account_client, "one-more@example.com")
+    response = send(account_client, "one-more@example.com", purpose="sign_up")
     assert response.status_code == 429
     assert "Try again in" in response.json()["detail"]
 
 
-def test_the_hourly_allowance_comes_back(account_client, outbox, db_session, monkeypatch):
+def test_the_hourly_allowance_comes_back(asha, account_client, outbox, db_session, monkeypatch):
     monkeypatch.setattr(settings, "OTP_RESEND_SECONDS", 0)
     for _ in range(otp.MAX_CODES_PER_DESTINATION_PER_HOUR):
         send(account_client)
@@ -214,7 +284,10 @@ def test_the_hourly_allowance_comes_back(account_client, outbox, db_session, mon
     assert send(account_client).status_code == 202
 
 
-def test_old_rows_are_cleared_as_codes_are_sent(account_client, outbox, db_session):
+def test_old_rows_are_cleared_as_codes_are_sent(
+    asha, account_client, outbox, db_session, make_customer
+):
+    make_customer(email="ravi@example.com")
     send(account_client)
     challenge(db_session).created_at -= timedelta(days=2)
     db_session.commit()
@@ -228,22 +301,18 @@ def test_old_rows_are_cleared_as_codes_are_sent(account_client, outbox, db_sessi
 # ---------------------------------------------------------------- verifying
 
 
-def test_a_new_customer_signs_up_with_a_code(account_client, outbox, db_session):
+def test_a_customer_signs_in_with_a_code(asha, account_client, outbox, db_session):
     send(account_client)
-    response = verify(account_client, outbox.codes[EMAIL], accept_terms=True, name=" Asha ")
+    response = verify(account_client, outbox.codes[EMAIL])
 
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["token_type"] == "bearer"
     assert body["expires_in"] == settings.CUSTOMER_ACCESS_TOKEN_MINUTES * 60
-    assert body["user"]["is_new"] is True
-    assert body["user"]["email"] == EMAIL and body["user"]["phone"] is None
-    assert body["user"]["name"] == "Asha"
+    assert body["user"]["is_new"] is False
+    assert body["user"]["public_id"] == asha.public_id
+    assert body["user"]["email"] == EMAIL and body["user"]["phone"] == PHONE
     assert "sw_refresh" in response.cookies
-
-    user = db_session.scalar(select(User))
-    assert user.email_verified_at is not None and user.last_login_at is not None
-    assert {c.document for c in db_session.scalars(select(UserConsent))} == {"terms", "privacy"}
     assert count(db_session, UserSession) == 1
     assert challenge(db_session).consumed_at is not None
 
@@ -255,7 +324,38 @@ def test_a_new_customer_signs_up_with_a_code(account_client, outbox, db_session)
     assert me.status_code == 204
 
 
-def test_an_existing_customer_signs_in_without_agreeing_again(
+def test_a_code_never_makes_an_account(asha, account_client, outbox, db_session):
+    send(account_client)
+    code = outbox.codes[EMAIL]
+    # The account lets go of the email while the code is out.
+    asha.email = "asha.new@example.com"
+    db_session.commit()
+
+    # The old sign-up fields are ignored, not obeyed.
+    response = verify(account_client, code, accept_terms=True, name="Asha")
+    assert response.status_code == 400
+    assert response.json()["detail"] == otp.WRONG_CODE
+    assert count(db_session, User) == 1
+    assert "sw_refresh" not in response.cookies
+
+
+def test_a_sign_up_code_does_not_sign_in(account_client, outbox, make_customer):
+    send(account_client, "new@example.com", purpose="sign_up")
+    # Not even if an account turns up with that email by the time it is typed.
+    make_customer(email="new@example.com")
+    response = verify(account_client, outbox.codes["new@example.com"], "new@example.com")
+    assert response.status_code == 400
+    assert response.json()["detail"] == otp.WRONG_CODE
+
+
+def test_a_reset_code_does_not_sign_in(asha, account_client, outbox):
+    send(account_client, purpose="reset_password")
+    response = verify(account_client, outbox.codes[EMAIL])
+    assert response.status_code == 400
+    assert response.json()["detail"] == otp.WRONG_CODE
+
+
+def test_a_customer_signs_in_by_phone_without_agreeing_again(
     account_client, outbox, make_customer, db_session
 ):
     user, _ = make_customer(phone_e164=PHONE)
@@ -271,66 +371,50 @@ def test_an_existing_customer_signs_in_without_agreeing_again(
     assert user.last_login_at is not None
 
 
-def test_a_new_account_needs_the_terms_and_keeps_the_code(account_client, outbox, db_session):
+def test_a_wrong_code_is_refused_and_counted(asha, account_client, outbox, db_session):
     send(account_client)
-    code = outbox.codes[EMAIL]
-
-    refused = verify(account_client, code)
-    assert refused.status_code == 400
-    assert refused.json()["detail"]["code"] == "terms_required"
-    assert count(db_session, User) == 0
-    db_session.expire_all()
-    assert challenge(db_session).consumed_at is None
-    assert challenge(db_session).attempts == 0
-
-    # The shop asks, and the same code goes through.
-    assert verify(account_client, code, accept_terms=True).status_code == 200
-
-
-def test_a_wrong_code_is_refused_and_counted(account_client, outbox, db_session):
-    send(account_client)
-    response = verify(account_client, wrong(outbox.codes[EMAIL]), accept_terms=True)
+    response = verify(account_client, wrong(outbox.codes[EMAIL]))
 
     assert response.status_code == 400
     assert response.json()["detail"] == otp.WRONG_CODE
     db_session.expire_all()
     assert challenge(db_session).attempts == 1
-    assert count(db_session, User) == 0
+    assert count(db_session, UserSession) == 0
 
 
-def test_the_code_dies_after_the_last_attempt(account_client, outbox, db_session):
+def test_the_code_dies_after_the_last_attempt(asha, account_client, outbox, db_session):
     send(account_client)
     code = outbox.codes[EMAIL]
     for _ in range(settings.OTP_MAX_ATTEMPTS):
-        assert verify(account_client, wrong(code), accept_terms=True).status_code == 400
+        assert verify(account_client, wrong(code)).status_code == 400
 
     # Even the right code is no good now, and the answer is the same.
-    response = verify(account_client, code, accept_terms=True)
+    response = verify(account_client, code)
     assert response.status_code == 400
     assert response.json()["detail"] == otp.WRONG_CODE
 
 
-def test_an_expired_code_is_refused(account_client, outbox, db_session):
+def test_an_expired_code_is_refused(asha, account_client, outbox, db_session):
     send(account_client)
     challenge(db_session).expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
     db_session.commit()
 
-    response = verify(account_client, outbox.codes[EMAIL], accept_terms=True)
+    response = verify(account_client, outbox.codes[EMAIL])
     assert response.status_code == 400
     assert response.json()["detail"] == otp.WRONG_CODE
 
 
-def test_a_code_works_once(account_client, outbox):
+def test_a_code_works_once(asha, account_client, outbox):
     send(account_client)
     code = outbox.codes[EMAIL]
-    assert verify(account_client, code, accept_terms=True).status_code == 200
+    assert verify(account_client, code).status_code == 200
 
     again = verify(account_client, code)
     assert again.status_code == 400
     assert again.json()["detail"] == otp.WRONG_CODE
 
 
-def test_only_the_newest_code_counts(account_client, outbox, db_session, monkeypatch):
+def test_only_the_newest_code_counts(asha, account_client, outbox, db_session, monkeypatch):
     monkeypatch.setattr(settings, "OTP_RESEND_SECONDS", 0)
     send(account_client)
     first = outbox.codes[EMAIL]
@@ -339,22 +423,22 @@ def test_only_the_newest_code_counts(account_client, outbox, db_session, monkeyp
     if first == second:
         pytest.skip("the two random codes happened to match")
 
-    assert verify(account_client, first, accept_terms=True).status_code == 400
-    assert verify(account_client, second, accept_terms=True).status_code == 200
+    assert verify(account_client, first).status_code == 400
+    assert verify(account_client, second).status_code == 200
 
 
-def test_a_sign_in_code_cannot_be_used_for_another_destination(account_client, outbox):
+def test_a_sign_in_code_cannot_be_used_for_another_destination(asha, account_client, outbox):
     send(account_client)
-    response = verify(account_client, outbox.codes[EMAIL], "ravi@example.com", accept_terms=True)
+    response = verify(account_client, outbox.codes[EMAIL], "ravi@example.com")
     assert response.status_code == 400
 
 
-@pytest.mark.parametrize("status_", ["blocked", "deleted"])
-def test_a_blocked_or_deleted_account_cannot_sign_in(
-    account_client, outbox, make_customer, status_
+def test_an_account_blocked_after_the_code_was_sent_cannot_sign_in(
+    asha, account_client, outbox, db_session
 ):
-    make_customer(email=EMAIL, status=status_)
     send(account_client)
+    asha.status = "blocked"
+    db_session.commit()
     response = verify(account_client, outbox.codes[EMAIL])
 
     assert response.status_code == 403
@@ -368,6 +452,9 @@ def test_routes_are_gone_with_accounts_off(monkeypatch):
         for path in (
             SEND,
             VERIFY,
+            "/api/v1/account/auth/signup",
+            "/api/v1/account/auth/login",
+            "/api/v1/account/auth/password/reset",
             "/api/v1/account/auth/google",
             "/api/v1/account/auth/refresh",
             "/api/v1/account/auth/logout",

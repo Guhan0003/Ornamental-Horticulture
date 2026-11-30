@@ -98,12 +98,20 @@ def revoke(db: Session, token: str | None) -> None:
 
 def revoke_all(db: Session, user: User) -> None:
     """Sign out every device. Access tokens already out run on for minutes at most."""
+    end_all(db, user)
+    db.commit()
+
+
+def end_all(db: Session, user: User) -> None:
+    """
+    revoke_all without the commit, for a caller that signs every device out as
+    one part of a bigger change (a new password) and commits it all at once.
+    """
     db.execute(
         update(UserSession)
         .where(UserSession.user_id == user.id, UserSession.revoked_at.is_(None))
         .values(revoked_at=_now())
     )
-    db.commit()
 
 
 def access_token_for(user: User) -> tuple[str, int]:
