@@ -48,6 +48,18 @@ export const DONE = 'done'
 /** What a 'mode' event can switch to, and the step each one starts on. */
 export const MODES = { 'sign-in': PASSWORD, code: CHOOSE, 'sign-up': SIGNUP, forgot: FORGOT }
 
+/**
+ * The /login page's `?mode=` words, and the mode each opens on. `signup` is in
+ * the link the "no account with this email" email carries.
+ */
+const URL_MODES = { signup: 'sign-up', code: 'code', forgot: 'forgot' }
+
+/** The mode for a `?mode=` value: one of the words above, otherwise signing in with a password. */
+export function modeFromUrl(value) {
+  const word = String(value ?? '').trim().toLowerCase()
+  return Object.hasOwn(URL_MODES, word) ? URL_MODES[word] : 'sign-in'
+}
+
 /** The `purpose` a code is sent for, by the step that asks for it. */
 const PURPOSE = {
   [CHOOSE]: 'sign_in',
@@ -83,10 +95,14 @@ export const MESSAGES = {
 // Syntax only, like the server: whether the address takes mail is what the code finds out.
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
-/** A fresh flow, as the sheet or the page first shows it: signing in with a password. */
-export function initialState() {
+/**
+ * A fresh flow, as the sheet or the page first shows it: signing in with a
+ * password, or the first step of `mode` (one of MODES) when the page's address
+ * asks for another.
+ */
+export function initialState(mode = 'sign-in') {
   return {
-    step: PASSWORD,
+    step: Object.hasOwn(MODES, mode) ? MODES[mode] : PASSWORD,
     // Sign in and forgot password: an email or a mobile number, as typed.
     identifier: '',
     // The password being typed: to sign in, for a new account, or a new one after a reset.
@@ -139,6 +155,15 @@ export function describeDestination(sentTo) {
   if (!sentTo) return ''
   const match = /^\+91(\d{5})(\d{5})$/.exec(sentTo.destination)
   return sentTo.channel === 'phone' && match ? `+91 ${match[1]} ${match[2]}` : sentTo.destination
+}
+
+/**
+ * What the code steps add after "If there's an account with …, we've sent it a
+ * code": an email with no account is sent a link to make one instead, so it can
+ * say so. A phone with none is sent nothing, so there is nothing to add.
+ */
+export function noAccountNote(sentTo) {
+  return sentTo?.channel === 'email' ? 'No account? We’ve emailed you a link to create one.' : ''
 }
 
 /**
@@ -426,7 +451,7 @@ function prefill(state, text) {
  * never travels: one typed to sign in is not one to make an account with.
  */
 function switchMode(state, to, identifier) {
-  const step = MODES[to]
+  const step = Object.hasOwn(MODES, to) ? MODES[to] : null
   if (!step || signingIn(state)) return state
   const carried = String(identifier ?? carriedIdentifier(state) ?? '').trim()
   const next = {

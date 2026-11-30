@@ -74,11 +74,12 @@ function useClock(until) {
 }
 
 /**
- * `onSignedIn(user)` is called once, when the flow reaches its end.
+ * `onSignedIn(user)` is called once, when the flow reaches its end. `mode` is
+ * the way in to start on (one of flow.js's MODES), read once, at the start.
  * Returns the state, the current time (for countdowns), and the actions.
  */
-export function useSignInFlow({ onSignedIn } = {}) {
-  const [state, dispatch] = useReducer(reduce, undefined, initialState)
+export function useSignInFlow({ onSignedIn, mode } = {}) {
+  const [state, dispatch] = useReducer(reduce, mode, initialState)
   const now = useClock(clockUntil(state))
 
   // Each request is made exactly once, even if React runs this effect twice.

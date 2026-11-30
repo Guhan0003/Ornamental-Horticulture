@@ -2,7 +2,7 @@ import '../../styles/signin.css'
 import { useEffect, useId, useRef } from 'react'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { useSession } from '../session.js'
-import { safeNext } from './flow.js'
+import { modeFromUrl, safeNext } from './flow.js'
 import { signedInNotice } from './names.js'
 import { showNotice } from './notice.js'
 import SignInFlow from './SignInFlow.jsx'
@@ -12,12 +12,16 @@ import SignInFlow from './SignInFlow.jsx'
  * customer, returning them to `?next=` afterwards.
  *
  * The same flow as the sheet. Already signed in, it goes straight on.
+ * `?mode=signup` opens on making an account (the link in the email sent to an
+ * address with no account), `?mode=code` on a code, `?mode=forgot` on a
+ * forgotten password; anything else on signing in with a password.
  */
 export default function LoginPage() {
   const { status, user } = useSession()
   const [params] = useSearchParams()
   const titleId = useId()
   const next = safeNext(params.get('next')) ?? '/account'
+  const mode = modeFromUrl(params.get('mode'))
 
   useEffect(() => {
     const previous = document.title
@@ -51,7 +55,8 @@ export default function LoginPage() {
     <main className="page signin-page">
       <div className="glow" aria-hidden="true" />
       <div className="signin-page__panel">
-        <SignInFlow titleId={titleId} headingLevel={1} />
+        {/* Keyed, so following a link to another mode while here starts that mode afresh. */}
+        <SignInFlow key={mode} titleId={titleId} headingLevel={1} mode={mode} />
       </div>
       <p className="signin-page__back">
         <Link to="/">← Back to the plants</Link>

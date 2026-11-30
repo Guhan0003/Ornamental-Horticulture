@@ -24,6 +24,8 @@ import {
   formatWait,
   identifierText,
   initialState,
+  modeFromUrl,
+  noAccountNote,
   parseIdentifier,
   readProblem,
   reduce,
@@ -284,6 +286,7 @@ describe('switching between the ways in', () => {
   test('an unknown mode does nothing', () => {
     const state = initialState()
     assert.equal(run(state, { type: 'mode', to: 'magic' }), state)
+    assert.equal(run(state, { type: 'mode', to: 'constructor' }), state)
   })
 
   test('an email typed to sign in goes to the code step’s email box', () => {
@@ -1177,5 +1180,63 @@ describe('safeNext', () => {
     assert.equal(safeNext('/login'), null)
     assert.equal(safeNext('/login?next=/account'), null)
     assert.equal(safeNext('/loginless-plant'), '/loginless-plant')
+  })
+})
+
+describe('opening /login on a way in', () => {
+  test('?mode= picks the way in, and anything else signs in with a password', () => {
+    for (const [value, mode] of [
+      ['signup', 'sign-up'],
+      [' SignUp ', 'sign-up'],
+      ['code', 'code'],
+      ['forgot', 'forgot'],
+      ['sign-up', 'sign-in'],
+      ['magic', 'sign-in'],
+      ['constructor', 'sign-in'],
+      ['__proto__', 'sign-in'],
+      ['', 'sign-in'],
+      [null, 'sign-in'],
+      [undefined, 'sign-in'],
+    ]) {
+      assert.equal(modeFromUrl(value), mode, JSON.stringify(value))
+    }
+  })
+
+  test('the flow starts on the first step of its mode', () => {
+    assert.equal(initialState().step, PASSWORD)
+    assert.equal(initialState(modeFromUrl('signup')).step, SIGNUP)
+    assert.equal(initialState(modeFromUrl('code')).step, CHOOSE)
+    assert.equal(initialState(modeFromUrl('forgot')).step, FORGOT)
+    assert.equal(initialState(modeFromUrl('nonsense')).step, PASSWORD)
+    assert.equal(initialState('toString').step, PASSWORD)
+  })
+
+  test('opened on sign-up, it is the same as switching to it', () => {
+    const opened = initialState('sign-up')
+    assert.deepEqual(opened, run(initialState(), { type: 'mode', to: 'sign-up' }))
+    // And the other ways in are still a switch away.
+    assert.equal(run(opened, { type: 'mode', to: 'sign-in' }).step, PASSWORD)
+  })
+})
+
+describe('what the code steps say about an address with no account', () => {
+  test('an email is told a link to make one was sent; a phone is not', () => {
+    assert.equal(
+      noAccountNote({ channel: 'email', destination: 'nobody@example.com' }),
+      'No account? We’ve emailed you a link to create one.',
+    )
+    assert.equal(noAccountNote({ channel: 'phone', destination: '+919876543210' }), '')
+    assert.equal(noAccountNote(null), '')
+  })
+
+  test('after a sign-in code or a reset code to an email', () => {
+    const code = answer(run(emailTyped(), { type: 'send', now: T0 }), { type: 'sent', resendAfter: 60 })
+    assert.equal(code.step, CODE)
+    assert.match(noAccountNote(code.sentTo), /No account\?/)
+
+    const forgot = run(initialState('forgot'), { type: 'identifier', value: 'asha@example.com' }, { type: 'send', now: T0 })
+    const reset = answer(forgot, { type: 'sent', resendAfter: 60 })
+    assert.equal(reset.step, RESET)
+    assert.match(noAccountNote(reset.sentTo), /No account\?/)
   })
 })

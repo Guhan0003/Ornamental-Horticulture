@@ -1,6 +1,6 @@
 import { useId, useRef } from 'react'
 import CodeInput from '../ui/CodeInput.jsx'
-import { CODE_LENGTH, describeDestination, errorFor } from './flow.js'
+import { CODE_LENGTH, describeDestination, errorFor, noAccountNote } from './flow.js'
 import { Heading, Message, SwitchLink, describedBy } from './parts.jsx'
 import { ResendLine } from './ResendLine.jsx'
 import { useStepFocus } from './useStepFocus.js'
@@ -12,7 +12,8 @@ import { useStepFocus } from './useStepFocus.js'
  *
  * The server answers the same whether or not there is an account at that
  * address (so no one can find out who shops here), so this says the code went
- * "if" there is one, and offers to make one.
+ * "if" there is one, and offers to make one. An email with no account is sent a
+ * link to make one instead, so for an email it says that too.
  */
 export default function CodeStep({ state, now, actions, titleId, headingLevel }) {
   const codeId = useId()
@@ -27,6 +28,7 @@ export default function CodeStep({ state, now, actions, titleId, headingLevel })
   const checking = state.pending?.kind === 'verify'
   const codeError = errorFor(state, 'code')
   const isEmail = state.sentTo?.channel === 'email'
+  const noAccount = noAccountNote(state.sentTo)
 
   const submit = (event) => {
     event.preventDefault()
@@ -41,6 +43,7 @@ export default function CodeStep({ state, now, actions, titleId, headingLevel })
       <p className="signin-lede" id={sentId}>
         If there’s an account with <strong className="signin-destination">{describeDestination(state.sentTo)}</strong>,
         we’ve sent it a {CODE_LENGTH}-digit code.{' '}
+        {noAccount && <>{noAccount} </>}
         <button
           type="button"
           className="signin-link"

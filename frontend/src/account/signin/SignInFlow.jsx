@@ -9,7 +9,7 @@ import ResetStep from './ResetStep.jsx'
 import SignUpCodesStep from './SignUpCodesStep.jsx'
 import SignUpStep from './SignUpStep.jsx'
 import TermsStep from './TermsStep.jsx'
-import { CHOOSE, CODE, DONE, FORGOT, PASSWORD, RESET, SIGNUP, SIGNUP_CODES, TERMS } from './flow.js'
+import { CHOOSE, CODE, DONE, FORGOT, RESET, SIGNUP, SIGNUP_CODES, TERMS } from './flow.js'
 import { Heading } from './parts.jsx'
 import { useSignInFlow } from './useSignInFlow.js'
 
@@ -19,15 +19,17 @@ import { useSignInFlow } from './useSignInFlow.js'
  * sheet's contents and the /login page's, so the two can never drift apart.
  *
  * `titleId` goes on each step's heading, for the dialog (or page) to be named
- * by; `headingLevel` is 2 in the sheet and 1 on the page. `onSignedIn(user)`
- * is called once, at the end.
+ * by; `headingLevel` is 2 in the sheet and 1 on the page. `mode` is the way in
+ * to open on (the page reads it from its address). `onSignedIn(user)` is called
+ * once, at the end.
  */
-export default function SignInFlow({ titleId, headingLevel = 2, reason = '', onSignedIn }) {
-  const { state, now, actions } = useSignInFlow({ onSignedIn })
+export default function SignInFlow({ titleId, headingLevel = 2, reason = '', mode, onSignedIn }) {
+  const { state, now, actions } = useSignInFlow({ onSignedIn, mode })
 
   // Once the customer has left the first step, each new step focuses its first field.
+  const [firstStep] = useState(state.step)
   const [moved, setMoved] = useState(false)
-  if (!moved && state.step !== PASSWORD) setMoved(true)
+  if (!moved && state.step !== firstStep) setMoved(true)
 
   const shared = { state, now, actions, titleId, headingLevel, focusOnMount: moved }
 

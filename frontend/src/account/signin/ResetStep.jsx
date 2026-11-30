@@ -1,6 +1,6 @@
 import { useId, useRef } from 'react'
 import CodeInput from '../ui/CodeInput.jsx'
-import { CODE_LENGTH, describeDestination, errorFor } from './flow.js'
+import { CODE_LENGTH, describeDestination, errorFor, noAccountNote } from './flow.js'
 import { Heading, Message, PasswordField, describedBy } from './parts.jsx'
 import { ResendLine } from './ResendLine.jsx'
 import { useStepFocus } from './useStepFocus.js'
@@ -31,6 +31,7 @@ export default function ResetStep({ state, now, actions, titleId, headingLevel }
   const codeError = errorFor(state, 'code')
   const passwordError = errorFor(state, 'password')
   const isEmail = state.sentTo?.channel === 'email'
+  const noAccount = noAccountNote(state.sentTo)
 
   const submit = (event) => {
     event.preventDefault()
@@ -45,6 +46,7 @@ export default function ResetStep({ state, now, actions, titleId, headingLevel }
       <p className="signin-lede" id={sentId}>
         If there’s an account with <strong className="signin-destination">{describeDestination(state.sentTo)}</strong>,
         we’ve sent it a {CODE_LENGTH}-digit code.{' '}
+        {noAccount && <>{noAccount} </>}
         <button
           type="button"
           className="signin-link"
