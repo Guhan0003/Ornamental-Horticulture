@@ -120,14 +120,12 @@ a client that goes quiet for the same 15 minutes is forgotten.
 |---|---|---|
 | `LOGIN_MAX_FAILURES` | `5` | wrong guesses before the lock |
 | `LOGIN_LOCKOUT_MINUTES` | `15` | how long the lock lasts, and how long a failure is remembered |
-| `TRUST_PROXY_HEADERS` | on Vercel | read the client's address from `X-Forwarded-For` |
+| `TRUST_PROXY_HEADERS` | off | read the client's address from `X-Forwarded-For` |
 
-Counts live in `login_attempts` rather than in memory because the API runs as serverless
-functions: a process-local counter would reset whenever a new instance answered the
-request. `TRUST_PROXY_HEADERS` matters for the same reason — the real address only
-arrives in a header behind Vercel, but a forged header anywhere else would hand a
-guesser a fresh allowance per request, so it is off unless a proxy is known to be in
-front. It defaults on when `VERCEL` is set.
+Counts live in `login_attempts`. `TRUST_PROXY_HEADERS` stays off on the Lightsail
+instance, because clients connect to it directly. A forged `X-Forwarded-For` would
+hand a guesser a fresh allowance per request. Turn it on only behind a proxy that
+sets that header.
 
 ### What the API gives away
 
@@ -140,12 +138,9 @@ return 404. Every response also carries `X-Content-Type-Options: nosniff`,
 `CORS_ORIGIN_REGEX` matches preview deployments, whose hostname changes every
 push. Both are environment variables, so another domain needs no code change.
 
-The default list is the shop — `https://www.stomatalworld.app`, plus
-`https://stomatalworld.app`, which redirects there but is the origin a browser sends
-when it started on the apex — the Vercel addresses the site answered on before the
-domain (`stomatalworld.vercel.app`, `ornamental-horticulture.vercel.app`), and
-localhost for development. An old address stays on the list as long as an old QR label
-might still send someone to it.
+The default list is the shop at `https://www.stomatalworld.app`, the apex
+`https://stomatalworld.app`, and localhost for development. Another origin is an
+environment variable, not a code change.
 
 ## Customer accounts
 
@@ -358,12 +353,12 @@ app/
     ├── site_settings.py  read and write the contact details
     ├── views.py          count a scan, and add them up
     ├── taps.py           the same for order-button presses
-    └── storage.py        Supabase Storage (upload, delete, list, download), or local disk in development
+    └── storage.py        S3 (upload and delete), or local disk in development
 migrations/               Alembic
 scripts/
 ├── seed.py               load seed/*.json (only ever adds)
 ├── retext.py             push a seed file's words onto a plant already in the database
-├── backup.py             copy the Supabase database and photos to backups/
+├── backup.py             an older copy of the database and photos
 ├── brand_pot.py          print the StomatalWorld mark onto the pot in a photo
 ├── corner_mark.py        the same mark in a corner, when there is no pot to print on
 └── hash_password.py      make ADMIN_PASSWORD_HASH
@@ -372,54 +367,20 @@ seed/                     the starter catalogue — one JSON file and one photo 
 
 ## Notes before launch
 
-- Uploaded images go to Supabase Storage when `SUPABASE_URL` and
-  `SUPABASE_SERVICE_KEY` are set, and to local disk otherwise. Local disk is
-  development only — most hosts wipe the container filesystem on redeploy.
+- Uploaded images go to S3 when `S3_BUCKET` and `S3_PUBLIC_BASE_URL` are set, and to
+  local disk otherwise. Local disk is development only — most hosts wipe the container
+  filesystem on redeploy.
 - `SECRET_KEY` must be overridden in production. With `ENVIRONMENT=production` the
   app refuses to start on a default or short key rather than signing tokens with
   something readable in the source. Rotating it logs everyone out.
 
-## Production setup (Supabase)
+## Production
 
-**Database.** Supabase dashboard → Connect → Session pooler connection string. Change the
-scheme to `postgresql+psycopg://` and set it as `DATABASE_URL`, then run
-`alembic upgrade head` and `python scripts/seed.py` against it once.
+The API runs on Lightsail and talks to RDS and S3. The values, and the order of a
+schema change, are in [DEPLOY.md](../DEPLOY.md).
 
-**Image storage.** Storage → New bucket → name it `plant-images` and mark it
-**public** (the app returns public URLs). Then Project Settings → API for
-`SUPABASE_URL` and the `service_role` key as `SUPABASE_SERVICE_KEY`.
-
-The service_role key bypasses row-level security. It belongs on the server only —
-never in the frontend or in a committed file.
-
-## Backing up Supabase
-
-```bash
-python scripts/backup.py
-```
-
-Copies the production database and every photo to this computer. Each run makes a new
-folder under `backups/` (gitignored), named for when it ran:
-
-```
-backups/2026-11-09_153012/
-├── manifest.json     when, from where, row counts, and a checksum per photo
-├── database/         one JSON file per table, every row
-└── images/           every file in the plant-images bucket, under its own name
-```
-
-It reads the settings in `.env.production` (`ENV_FILE=… python scripts/backup.py` picks
-another file) and changes nothing in Supabase: the database is read in a read-only
-transaction and photos are only downloaded. A run that fails part-way removes its
-half-finished folder, so every folder in `backups/` is a whole copy. Any plant whose photo
-the backup could not hold — missing from the bucket, or pasted in from another website —
-is listed as a warning, and in `manifest.json`.
-
-`--out DIR` puts the backup somewhere else, such as a synced or external drive. Old
-backups are never deleted; remove the folders you don't want.
-
-The free Supabase plan pauses a project after a week with no activity, so a backup is
-worth taking before that happens.
+The current photo files are also on this machine, in `backups/plant-images`
+(gitignored).
 
 ## Image handling
 

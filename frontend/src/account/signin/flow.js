@@ -88,7 +88,7 @@ export const MESSAGES = {
   unknown: 'Something went wrong. Please try again.',
   resent: 'We sent a new code.',
   resentEmail: 'We sent a new code to your email.',
-  resentPhone: 'We sent a new code to your mobile.',
+  resentPhone: 'We sent a new code on WhatsApp.',
   alreadySent: 'We already sent a code there a moment ago. Enter it below.',
 }
 

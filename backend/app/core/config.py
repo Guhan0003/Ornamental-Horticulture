@@ -61,7 +61,15 @@ class Settings(BaseSettings):
     ADMIN_PASSWORD: str = "changeme123"
     ADMIN_PASSWORD_HASH: str = ""
 
-    # Supabase Storage. When unset, uploads fall back to local disk (dev only).
+    # Photo files. S3 is the production store. Supabase is the old store, still
+    # accepted so a deployment can keep serving until its files are moved.
+    # Leave both unset to store uploads on local disk (dev only).
+    S3_BUCKET: str = ""
+    # Folder inside the bucket. Uploads land at images/<file>.
+    S3_PREFIX: str = "images"
+    # No trailing slash, and no folder. The folder comes from S3_PREFIX.
+    # https://stomatalworld-general-bucket.s3.ap-south-1.amazonaws.com
+    S3_PUBLIC_BASE_URL: str = ""
     SUPABASE_URL: str = ""
     SUPABASE_SERVICE_KEY: str = ""
     SUPABASE_BUCKET: str = "plant-images"
@@ -72,17 +80,22 @@ class Settings(BaseSettings):
     IMAGE_QUALITY: int = 80
 
     # The shop bakes its plants in at build time rather than fetching them, so a
-    # save here has to ask it to rebuild. This is a Vercel deploy hook, from the
-    # frontend project's Settings -> Git -> Deploy Hooks. Unset locally, where
-    # there is nothing to rebuild. See app/services/rebuild.py.
+    # save here has to ask it to rebuild. REBUILD_HOOK_URL is that address:
+    # an Amplify incoming webhook, or the older Vercel deploy hook. Unset
+    # locally, where there is nothing to rebuild. See app/services/rebuild.py.
+    REBUILD_HOOK_URL: str = ""
     VERCEL_DEPLOY_HOOK_URL: str = ""
 
     # Origins allowed to call this API (the shop, plus local dev).
     # Override with a JSON list to add another domain without a code change.
     CORS_ORIGINS: list[str] = [
         "http://localhost:5173",
+        # The same dev server opened as an address. A browser treats this as a
+        # different site from localhost, and refuses the call otherwise.
+        "http://127.0.0.1:5173",
         # `npm run preview` — a production build, checked locally.
         "http://localhost:4173",
+        "http://127.0.0.1:4173",
         # The shop's own domain. `www` is where it answers; the apex redirects
         # there, but a browser sends the origin it started on, so both are listed.
         "https://www.stomatalworld.app",
@@ -142,6 +155,9 @@ class Settings(BaseSettings):
     WHATSAPP_PHONE_NUMBER_ID: str = ""
     WHATSAPP_ACCESS_TOKEN: str = ""
     WHATSAPP_OTP_TEMPLATE: str = ""
+    # The code beside the template in WhatsApp Manager. English is "en";
+    # English (US) is "en_US". A mismatch is refused by Meta.
+    WHATSAPP_OTP_LANGUAGE: str = "en"
     MSG91_AUTH_KEY: str = ""
     MSG91_OTP_TEMPLATE_ID: str = ""
 
@@ -183,10 +199,10 @@ class Settings(BaseSettings):
                 "running in production."
             )
 
-        if not self.uses_supabase_storage:
+        if not (self.uses_s3_storage or self.uses_supabase_storage):
             # Local disk is wiped on redeploy, and read-only on Vercel.
             raise ValueError(
-                "Set SUPABASE_URL and SUPABASE_SERVICE_KEY in production; "
+                "Set S3_BUCKET and S3_PUBLIC_BASE_URL in production; "
                 "photos can't be stored on the server's own disk."
             )
 
@@ -277,6 +293,10 @@ class Settings(BaseSettings):
                 f"{', '.join(missing)} set; without them it would fail on the first "
                 "customer to reach it rather than here at startup."
             )
+
+    @property
+    def uses_s3_storage(self) -> bool:
+        return bool(self.S3_BUCKET and self.S3_PUBLIC_BASE_URL)
 
     @property
     def uses_supabase_storage(self) -> bool:

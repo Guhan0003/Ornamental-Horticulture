@@ -19,6 +19,9 @@ def admin_credentials(monkeypatch):
     monkeypatch.setattr(settings, "ADMIN_EMAIL", TEST_EMAIL)
     monkeypatch.setattr(settings, "ADMIN_PASSWORD", TEST_PASSWORD)
     monkeypatch.setattr(settings, "ADMIN_PASSWORD_HASH", "")
+    # A developer's .env may point photo uploads at S3. Tests stay on local disk.
+    monkeypatch.setattr(settings, "S3_BUCKET", "")
+    monkeypatch.setattr(settings, "S3_PUBLIC_BASE_URL", "")
 
 
 def _foreign_keys_on(dbapi_connection, _record):

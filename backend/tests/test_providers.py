@@ -251,14 +251,16 @@ def test_resend_leaves_html_out_when_there_is_none():
 def test_whatsapp_sends_an_authentication_template():
     recorder = Recorder(body={"messages": [{"id": "wamid.x"}]})
 
-    whatsapp(recorder).send_code("+919876543210", CODE)
+    WhatsAppOtpSender(
+        "1234567890", WHATSAPP_TOKEN, "sw_sign_in", recorder.client(), language="en_US"
+    ).send_code("+919876543210", CODE)
 
     request = recorder.only
     assert request.method == "POST"
     assert str(request.url) == (
         f"https://graph.facebook.com/{WHATSAPP_API_VERSION}/1234567890/messages"
     )
-    assert WHATSAPP_API_VERSION == "v21.0"
+    assert WHATSAPP_API_VERSION == "v25.0"
     assert request.headers["authorization"] == f"Bearer {WHATSAPP_TOKEN}"
     assert json.loads(request.content) == {
         "messaging_product": "whatsapp",
@@ -266,7 +268,7 @@ def test_whatsapp_sends_an_authentication_template():
         "type": "template",
         "template": {
             "name": "sw_sign_in",
-            "language": {"code": "en"},
+            "language": {"code": "en_US"},
             "components": [
                 {"type": "body", "parameters": [{"type": "text", "text": CODE}]},
                 {

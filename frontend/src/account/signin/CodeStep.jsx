@@ -42,7 +42,9 @@ export default function CodeStep({ state, now, actions, titleId, headingLevel })
       </Heading>
       <p className="signin-lede" id={sentId}>
         If there’s an account with <strong className="signin-destination">{describeDestination(state.sentTo)}</strong>,
-        we’ve sent it a {CODE_LENGTH}-digit code.{' '}
+        {isEmail
+          ? `we’ve sent it a ${CODE_LENGTH}-digit code.`
+          : `we’ve sent a ${CODE_LENGTH}-digit code on WhatsApp.`}{' '}
         {noAccount && <>{noAccount} </>}
         <button
           type="button"

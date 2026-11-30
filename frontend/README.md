@@ -95,14 +95,7 @@ Deep Dive points — so a sparse plant still reads as a finished page.
 
 ## Deploying
 
-Vercel, at **[www.stomatalworld.app](https://www.stomatalworld.app)**, with the project's
-**Root Directory left at the repository root** — not `frontend`. The root `vercel.json`
-is what builds this folder (`npm --prefix frontend run build`, output `frontend/dist`),
-because the three functions in `api/` live outside it and have to be deployed with it. It
-also rewrites every other route to `index.html`, so a plant address like `/peace-lily`
-resolves.
-
-Production builds call `https://stomatalworld-api.vercel.app` unless `VITE_API_URL` is
-set; the API has no domain of its own. The backend is a separate Vercel project, with
-Root Directory `backend` and its own `backend/vercel.json`. Full steps, and the places
-the domain is written down, are in [DEPLOY.md](../DEPLOY.md).
+Amplify Hosting, at **[www.stomatalworld.app](https://www.stomatalworld.app)**. The
+build runs `frontend/scripts/build-catalogue.js`, which reads the API and writes the
+plant files into the site. Set `VITE_API_URL` on the Amplify app to the Lightsail
+address. The steps are in [DEPLOY.md](../DEPLOY.md).

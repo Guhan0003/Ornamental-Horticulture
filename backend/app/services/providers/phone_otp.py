@@ -17,10 +17,10 @@ from app.services.providers._http import logger as http_logger
 from app.services.providers._http import post_json, refuse_missing_keys
 from app.services.providers.errors import DeliveryFailed
 
-# Meta retires Graph API versions about two years after release. Moving to a
-# newer one is a change here, checked against Meta's changelog for the
-# messages endpoint.
-WHATSAPP_API_VERSION = "v21.0"
+# Meta retires a Graph API version about two years after release. v21.0 is
+# removed on 21 January 2027. v25.0 (released 18 February 2026) is what this
+# sends on: the authentication-template message is the same shape as on v21.
+WHATSAPP_API_VERSION = "v25.0"
 WHATSAPP_URL = "https://graph.facebook.com/{version}/{phone_number_id}/messages"
 
 MSG91_OTP_URL = "https://control.msg91.com/api/v5/otp"
@@ -49,8 +49,10 @@ class WhatsAppOtpSender(PhoneOtpSender):
     Meta's WhatsApp Cloud API, with an authentication template.
 
     The template (WHATSAPP_OTP_TEMPLATE) is created and approved in WhatsApp
-    Manager first, in the Authentication category, language English. Meta
-    writes its text ("<code> is your verification code") and adds the button.
+    Manager first, in the Authentication category. Meta writes its text
+    ("<code> is your verification code") and adds the copy-code button.
+    `language` is the code beside that template (English is "en", English (US)
+    is "en_US"); a mismatch is refused.
     """
 
     def __init__(
@@ -59,12 +61,15 @@ class WhatsAppOtpSender(PhoneOtpSender):
         access_token: str,
         template: str,
         client: httpx.Client | None = None,
+        *,
+        language: str = "en",
     ):
         self._url = WHATSAPP_URL.format(
             version=WHATSAPP_API_VERSION, phone_number_id=phone_number_id
         )
         self._access_token = access_token
         self._template = template
+        self._language = language or "en"
         self._client = client
 
     def send_code(self, phone_e164: str, code: str) -> None:
@@ -75,7 +80,7 @@ class WhatsAppOtpSender(PhoneOtpSender):
             "type": "template",
             "template": {
                 "name": self._template,
-                "language": {"code": "en"},
+                "language": {"code": self._language},
                 "components": [
                     {"type": "body", "parameters": [{"type": "text", "text": code}]},
                     # The copy-code button, which is how Meta's documentation
@@ -163,6 +168,7 @@ def get_phone_otp_sender(config: Settings | None = None) -> PhoneOtpSender:
             config.WHATSAPP_PHONE_NUMBER_ID,
             config.WHATSAPP_ACCESS_TOKEN,
             config.WHATSAPP_OTP_TEMPLATE,
+            language=(config.WHATSAPP_OTP_LANGUAGE or "en").strip(),
         )
 
     if provider == "msg91":

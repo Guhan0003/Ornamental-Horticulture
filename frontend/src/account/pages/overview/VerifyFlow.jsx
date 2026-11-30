@@ -154,7 +154,11 @@ export default function VerifyFlow({ channel, current, initial = '', onVerified,
             {current ? `New ${words.noun}` : words.field}
           </label>
           {input}
-          <p className="acct-hint">We’ll send a code there to check it’s yours.</p>
+          <p className="acct-hint">
+            {channel === 'phone'
+              ? 'We’ll send a code on WhatsApp to check it’s yours.'
+              : 'We’ll send a code there to check it’s yours.'}
+          </p>
           <p id={messageId} className="acct-field-error" aria-live="polite">
             {error}
           </p>
@@ -176,7 +180,8 @@ export default function VerifyFlow({ channel, current, initial = '', onVerified,
           noValidate
         >
           <p className="acct-hint" aria-live="polite">
-            We sent a {CODE_LENGTH}-digit code to <strong>{shownDestination(channel, destination)}</strong>.
+            We sent a {CODE_LENGTH}-digit code{channel === 'phone' ? ' on WhatsApp' : ''} to{' '}
+            <strong>{shownDestination(channel, destination)}</strong>.
           </p>
           <label className="acct-label" htmlFor={codeId}>
             Code

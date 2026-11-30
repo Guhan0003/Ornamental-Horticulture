@@ -12,8 +12,8 @@ that ships *dark* behind a switch, so `main` can take it without the live shop c
 
 | Piece | Today |
 |---|---|
-| Frontend | React 19 + Vite 7 on Vercel. The catalogue is **baked at build time** into `/catalogue/*.json`, and every dashboard save triggers a rebuild. |
-| Backend | FastAPI + SQLAlchemy 2 + Alembic (7 migrations) as a Vercel serverless function. Supabase Postgres + Storage. |
+| Frontend | React 19 + Vite 7 on Amplify. The catalogue is **baked at build time** into `/catalogue/*.json`, and a dashboard save asks Amplify to rebuild. |
+| Backend | FastAPI + SQLAlchemy 2 + Alembic on Lightsail. RDS Postgres, photos in S3. |
 | Auth | One admin login (env vars), JWT bearer token in `localStorage`, lockout in `login_attempts`. **No users table.** CORS has `allow_credentials=False`. |
 | Buying | Order button and **My list** both open WhatsApp. My list lives in `localStorage` (`listStore.js`, rules in `list.js`, max 15 plants, max 9 each). The `/order?p=` page shows a list's photos. |
 | Money | Paise as integers (`price_minor`), `availability` = `in_stock` / `ask` / `sold_out`. No stock count, no sizes. |
@@ -48,7 +48,7 @@ that ships *dark* behind a switch, so `main` can take it without the live shop c
 | Phone OTP fallback | MSG91 SMS | about ₹0.18–0.25 per SMS + GST | Needs **TRAI DLT registration** (entity, sender ID, template) first: one to three weeks of paperwork. Firebase phone auth avoids DLT but costs about $0.07 per SMS in India, after 10 free a day. |
 | Local testing of all of it | `console` provider | **Free** | The code is printed in the backend terminal. Nothing needs signing up for before we start. |
 | Payments | Razorpay Standard Checkout | No setup fee; 2% + GST per payment | Test mode works without KYC. Live mode needs KYC plus live terms, privacy, refund and shipping pages, which the site already has. |
-| Hosting | Vercel Pro, Supabase Pro | about $20 + $25 a month | **Required before real payments**: Vercel Hobby forbids commercial use, and Supabase free pauses after a week of no traffic (COMMERCE.md §5). Not needed for building and testing. |
+| Hosting | Amplify, Lightsail, RDS, S3 | the current AWS account | The shop, API, database and photos are already there. See [DEPLOY.md](DEPLOY.md). |
 
 Prices change; check the providers' own pages before budgeting:
 [Identity Platform pricing](https://cloud.google.com/identity-platform/pricing),
@@ -66,9 +66,9 @@ be used as a customer one, or the other way round.
 plus a 30-day refresh session stored *hashed* in `user_sessions`, so a lost phone can be
 signed out from another device. The refresh token goes in an `HttpOnly; Secure;
 SameSite=Lax` cookie. For that cookie to work in Safari, the API should answer from
-**`api.stomatalworld.app`** (the same site as the shop) instead of
-`stomatalworld-api.vercel.app`, and CORS must allow credentials for the shop's origins
-only. Until the custom domain exists, local dev runs on `localhost` with the same cookie.
+**`api.stomatalworld.app`** (the same site as the shop) instead of the Lightsail
+address, and CORS must allow credentials for the shop's origins only. Until that
+name exists, local dev runs on `localhost` with the same cookie.
 
 **Google sign-in.** The browser loads Google's button, gets a signed ID token and posts it
 to `POST /api/v1/account/auth/google`. The server checks the signature against Google's
@@ -78,16 +78,16 @@ signs in to that account; it never creates a second one.
 
 **OTP.** A six-digit code, stored as an HMAC (`OTP_HASH_KEY`), valid 10 minutes, 5 tries,
 one resend per 60 seconds, plus limits per destination and per IP per hour, counted in
-the database for the same reason `login_attempts` is (serverless instances forget).
+the database, for the same reason `login_attempts` is: a restart of the API must not wipe the count.
 The "send code" answer is the same whether or not an account exists.
 
 **Phone is required before the first order**, because couriers need it. Email is
 required too, for receipts. Whichever one the customer signs in with, the other is asked
 for and verified once.
 
-**The CSP must change.** `vercel.json` allows scripts only from `'self'`. Google's button
-needs `https://accounts.google.com/gsi/client` in `script-src`, `frame-src` and
-`style-src`; Razorpay later needs `https://checkout.razorpay.com` and `api.razorpay.com`.
+**The shop's content security policy must allow Google's button:**
+`https://accounts.google.com/gsi/client` in `script-src`, `frame-src` and `style-src`.
+Razorpay later needs `https://checkout.razorpay.com` and `api.razorpay.com`.
 
 **Cart.** A guest's cart lives on the phone, exactly where My list lives now; My list
 *becomes* the cart (same store, same limits, same rules file). At sign-in the phone's
@@ -96,7 +96,7 @@ server cart is the truth and the phone keeps a copy for speed.
 
 **Stock.** Rare plants are often one of one. When stock is tracked, a checkout *reserves*
 it for 15 minutes; the reservation is turned into a sale when payment succeeds, or
-released by a scheduled job (Vercel Cron) when it does not.
+released by a scheduled job on the API server when it does not.
 
 ## 4. Tables
 
@@ -200,12 +200,12 @@ addresses would lose its page.
   on the plant form, and later staff accounts with roles instead of one shared password.
 - **Abuse:** OTP flooding costs money per message. Per-number, per-IP and global daily
   caps, and Cloudflare Turnstile (free) on "send code" if it is abused.
-- **Environments:** a second Supabase project for development and Vercel *Preview*
-  deployments. Today a preview of the backend would use production's database.
+- **Environments:** local development uses SQLite. A preview of the backend must not
+  be pointed at the production RDS database.
 - **Email deliverability:** SPF, DKIM and DMARC records for `stomatalworld.app`, and a
   `hello@` mailbox that is read.
-- **Jobs on serverless:** Vercel Cron for releasing stock reservations, expiring unpaid
-  orders and retrying the notification outbox.
+- **Jobs:** a scheduler on the Lightsail instance for releasing stock reservations,
+  expiring unpaid orders and retrying the notification outbox.
 - **Monitoring:** Sentry (free tier) on both ends; an alert when a webhook fails.
 - **Catalogue rebuilds:** stock changes from orders must not trigger a rebuild for every
   sale; the baked catalogue shows availability, the cart and checkout check live stock.
@@ -246,7 +246,7 @@ to `main` deploys the live shop.
 - [x] `backend/.env`, `frontend/.env.local` (local, ignored by git) and the new keys in both `.env.example` files
 - [x] Settings in `app/core/config.py` for every new key, with production checks (no `console` provider, `OTP_HASH_KEY` set, Google client ID set)
 - [x] Provider interfaces: `EmailSender`, `PhoneOtpSender`, `PaymentProvider` with `console` / `none` implementations
-- [ ] Decide the dev database: SQLite for speed, plus a free dev Supabase project for checking migrations on Postgres
+- [ ] Decide the dev database: SQLite for speed, plus a second RDS database for checking migrations on Postgres
 
 *Note:* `cryptography` is pinned in `requirements.txt` because PyJWT needs it to check Google's RS256 signatures.
 
@@ -263,7 +263,7 @@ Real senders are built: Resend for email, WhatsApp Cloud API and MSG91 for phone
 **M2 — Accounts (frontend)**
 - [x] Sign-in sheet: Continue with Google, or email / phone with a code
 - [x] `/account`: name, email, phone (with verify), addresses (door no., building, street, landmark, city, state, pincode)
-- [x] CSP changes in `vercel.json` for Google; code-split behind `VITE_ACCOUNTS_ENABLED`
+- [x] Content security policy allows Google's sign-in script; code-split behind `VITE_ACCOUNTS_ENABLED`
 
 *Notes:* built on the shared client in `frontend/src/account/` (token in memory, one renewal shared across callers and tabs, no request for visitors who never signed in). Not yet run against the real backend or with a real Google client ID; follow-ups: let `/auth/otp/send` say the code length (the screens assume 6), and give one-off notices one shared home instead of `account/pages/parts/notice.js`.
 
@@ -293,7 +293,7 @@ do.** Not yet run on Postgres: the partial unique index and the backfill should 
 **M5 — Payments**
 - [ ] Razorpay test mode: create order, checkout, signature check, webhook, idempotent confirm
 - [ ] Stock reservations and the expiry cron; refunds from the dashboard
-- [ ] CSP for Razorpay; Vercel Pro and Supabase Pro before live keys
+- [ ] Content security policy for Razorpay; the API on HTTPS before live keys
 
 **M6 — Shipping, cancellation, returns**
 - [ ] Shipments with tracking, courier integration
@@ -311,7 +311,7 @@ Before this branch's code reaches the live shop:
 
 1. **Run the migrations first.** `ENV_FILE=.env.production alembic upgrade head` (0008, 0009) *before* the deploy: from 0009 on, every plant save in the dashboard also writes the plant's default size, so new code against the old database would fail on the first save.
 2. Keep `ACCOUNTS_ENABLED` / `VITE_ACCOUNTS_ENABLED` off for the first deploy; switch on only after the providers, Google client ID and `api.stomatalworld.app` (D6) are set.
-3. The CSP in `vercel.json` now allows Google's sign-in script on every page; it only loads when someone opens sign-in.
+3. The shop's content security policy allows Google's sign-in script; it only loads when someone opens sign-in.
 
 ## 9. Decisions needed before M1 starts
 
@@ -323,4 +323,4 @@ Before this branch's code reaches the live shop:
 | D4 | Place orders before payments exist? | Yes, as `pending_confirmation` orders handed to WhatsApp, so order history works from M4. |
 | D5 | Cash on delivery? | Not at launch. |
 | D6 | API on `api.stomatalworld.app`? | Yes, before M2 ships, so the sign-in cookie works in Safari. |
-| D7 | Development database | A free second Supabase project, `stomatalworld-dev`, plus SQLite for the test suite. |
+| D7 | Development database | SQLite for the test suite. Postgres checks run against RDS, not a second hosted project. |

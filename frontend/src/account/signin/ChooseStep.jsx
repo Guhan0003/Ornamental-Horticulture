@@ -99,7 +99,7 @@ export default function ChooseStep({ state, now, actions, titleId, headingLevel,
       <p className="signin-hint" id={hintId}>
         {isEmail
           ? `We’ll email you a ${CODE_LENGTH}-digit code.`
-          : `We’ll send a ${CODE_LENGTH}-digit code on WhatsApp or by SMS.`}
+          : `We’ll send a ${CODE_LENGTH}-digit code on WhatsApp.`}
       </p>
 
       <Message>{errorFor(state, null)}</Message>

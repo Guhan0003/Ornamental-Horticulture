@@ -63,7 +63,7 @@ export default function SignUpStep({ state, now, actions, titleId, headingLevel,
       <Heading level={headingLevel} id={titleId}>
         Create your account
       </Heading>
-      <p className="signin-lede">We’ll send a code to your email and another to your mobile, to make sure they’re yours.</p>
+      <p className="signin-lede">We’ll send a code to your email and another to your mobile on WhatsApp, to make sure they’re yours.</p>
 
       <div className="signin-field">
         <label className="signin-label" htmlFor={ids.name}>

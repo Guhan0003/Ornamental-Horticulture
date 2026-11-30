@@ -36,25 +36,31 @@ logger = logging.getLogger(__name__)
 TIMEOUT = 10
 
 
+def hook_url() -> str:
+    """Amplify webhook when set, otherwise the Vercel hook still in production."""
+    return settings.REBUILD_HOOK_URL or settings.VERCEL_DEPLOY_HOOK_URL
+
+
 def is_configured() -> bool:
-    return bool(settings.VERCEL_DEPLOY_HOOK_URL)
+    return bool(hook_url())
 
 
 def request_rebuild(reason: str = "") -> bool:
     """
-    Ask Vercel to rebuild the shop. Never raises. True if the ask got through.
+    Ask the host to rebuild the shop. Never raises. True if the ask got through.
 
     Several saves in a row ask several times. That is left alone on purpose:
-    Vercel collapses builds queued on the same commit, and a few extra builds
+    a host collapses builds queued on the same commit, and a few extra builds
     cost less than the machinery to hold a save back and wonder whether the last
     one made it.
     """
-    if not is_configured():
+    url = hook_url()
+    if not url:
         logger.debug("No deploy hook set, so nothing to rebuild for %s", reason or "a save")
         return False
 
     try:
-        response = httpx.post(settings.VERCEL_DEPLOY_HOOK_URL, timeout=TIMEOUT)
+        response = httpx.post(url, timeout=TIMEOUT)
     except httpx.HTTPError:
         # The save is already committed. The shop will catch up on the next one,
         # or on a deploy by hand.

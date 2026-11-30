@@ -56,9 +56,20 @@ def test_supabase_storage_is_off_until_both_values_are_set():
 
 
 def test_production_refuses_local_disk_storage():
-    """Vercel's disk is read-only and wiped on redeploy, so photos would be lost."""
-    with pytest.raises(ValueError, match="SUPABASE"):
-        production(SUPABASE_SERVICE_KEY="")
+    """The server's own disk is wiped on redeploy, so photos would be lost."""
+    with pytest.raises(ValueError, match="S3_BUCKET"):
+        production(SUPABASE_URL="", SUPABASE_SERVICE_KEY="")
+
+
+def test_production_accepts_s3_without_supabase():
+    settings = production(
+        SUPABASE_URL="",
+        SUPABASE_SERVICE_KEY="",
+        S3_BUCKET="photos",
+        S3_PUBLIC_BASE_URL="https://photos.s3.ap-south-1.amazonaws.com",
+    )
+    assert settings.uses_s3_storage
+    assert settings.is_production
 
 
 def test_production_refuses_sqlite():

@@ -3,7 +3,9 @@ import uuid
 from pathlib import Path
 from urllib.parse import quote
 
+import boto3
 import httpx
+from botocore.exceptions import BotoCoreError, ClientError
 
 from app.core.config import settings
 
@@ -16,6 +18,49 @@ _LIST_PAGE = 100
 
 class StorageError(RuntimeError):
     pass
+
+
+class S3Storage:
+    """Plant photos in an S3 bucket. The public address is S3_PUBLIC_BASE_URL."""
+
+    def __init__(self) -> None:
+        self.bucket = settings.S3_BUCKET
+        self.public_base = settings.S3_PUBLIC_BASE_URL.rstrip("/")
+        self.prefix = settings.S3_PREFIX.strip("/")
+        kwargs: dict[str, str] = {"region_name": settings.AWS_REGION}
+        # Empty keys mean "use the machine role" (an EC2 instance profile).
+        # A laptop has no role, so the keys from .env are passed through.
+        if settings.AWS_ACCESS_KEY_ID and settings.AWS_SECRET_ACCESS_KEY:
+            kwargs["aws_access_key_id"] = settings.AWS_ACCESS_KEY_ID
+            kwargs["aws_secret_access_key"] = settings.AWS_SECRET_ACCESS_KEY
+        self.client = boto3.client("s3", **kwargs)
+
+    def _object_key(self, name: str) -> str:
+        return f"{self.prefix}/{name}" if self.prefix else name
+
+    def save(self, data: bytes, extension: str, content_type: str) -> str:
+        name = f"{uuid.uuid4().hex}{extension}"
+        key = self._object_key(name)
+        try:
+            self.client.put_object(
+                Bucket=self.bucket,
+                Key=key,
+                Body=data,
+                ContentType=content_type,
+                CacheControl="public, max-age=31536000, immutable",
+            )
+        except (BotoCoreError, ClientError) as exc:
+            raise StorageError(f"Could not store the photo on S3: {exc}") from exc
+        return f"{self.public_base}/{key}"
+
+    def delete(self, url: str) -> None:
+        name = _own_object_name(url, f"{self.public_base}/{self._object_key('')}")
+        if name is None:
+            return
+        try:
+            self.client.delete_object(Bucket=self.bucket, Key=self._object_key(name))
+        except (BotoCoreError, ClientError) as exc:
+            raise StorageError(f"Could not delete {name} from S3: {exc}") from exc
 
 
 class LocalStorage:
@@ -204,4 +249,8 @@ def _own_object_name(url: str, prefix: str) -> str | None:
 
 
 def get_storage():
-    return SupabaseStorage() if settings.uses_supabase_storage else LocalStorage()
+    if settings.uses_s3_storage:
+        return S3Storage()
+    if settings.uses_supabase_storage:
+        return SupabaseStorage()
+    return LocalStorage()

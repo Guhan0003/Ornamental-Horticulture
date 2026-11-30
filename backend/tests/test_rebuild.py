@@ -32,6 +32,7 @@ class Hook:
 
 @pytest.fixture
 def hook(monkeypatch):
+    monkeypatch.setattr(settings, "REBUILD_HOOK_URL", "")
     monkeypatch.setattr(settings, "VERCEL_DEPLOY_HOOK_URL", HOOK)
     recorder = Hook()
     monkeypatch.setattr(httpx, "post", recorder)
@@ -43,6 +44,7 @@ def hook(monkeypatch):
 
 def test_nothing_is_asked_when_no_hook_is_set(monkeypatch):
     """Local development and the tests have no shop to rebuild."""
+    monkeypatch.setattr(settings, "REBUILD_HOOK_URL", "")
     monkeypatch.setattr(settings, "VERCEL_DEPLOY_HOOK_URL", "")
 
     def fail(*args, **kwargs):
@@ -57,6 +59,17 @@ def test_nothing_is_asked_when_no_hook_is_set(monkeypatch):
 def test_the_hook_is_asked_once(hook):
     assert rebuild.request_rebuild("editing peace-lily") is True
     assert hook.calls == [HOOK]
+
+
+def test_the_amplify_hook_wins_when_both_are_set(monkeypatch):
+    amplify = "https://webhooks.amplify.aws.amazon.com/prod/webhooks?id=test"
+    monkeypatch.setattr(settings, "REBUILD_HOOK_URL", amplify)
+    monkeypatch.setattr(settings, "VERCEL_DEPLOY_HOOK_URL", HOOK)
+    recorder = Hook()
+    monkeypatch.setattr(httpx, "post", recorder)
+
+    assert rebuild.request_rebuild("editing peace-lily") is True
+    assert recorder.calls == [amplify]
 
 
 def test_a_hook_that_cannot_be_reached_is_not_an_error(monkeypatch):

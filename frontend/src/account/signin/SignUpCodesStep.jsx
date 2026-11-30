@@ -42,7 +42,7 @@ export default function SignUpCodesStep({ state, now, actions, titleId, headingL
         Confirm your email and mobile
       </Heading>
       <p className="signin-lede" id={leadId}>
-        Enter the {CODE_LENGTH}-digit codes we sent. The mobile one comes on WhatsApp or by SMS.{' '}
+        Enter the {CODE_LENGTH}-digit codes we sent. The mobile one comes on WhatsApp.{' '}
         <button type="button" className="signin-link" onClick={actions.change} aria-label="Change your details">
           Change
         </button>
@@ -110,7 +110,7 @@ function CodeField({ channel, inputRef, value, state, now, actions, leadId, busy
         wait={signupWait(state, channel)}
         resending={state.pending?.kind === 'signup-resend' && state.pending.request.channel === channel}
         what={isEmail ? 'email code' : 'mobile code'}
-        prompt={isEmail ? 'Not there? Check spam, or' : 'Not there?'}
+        prompt={isEmail ? 'Not there? Check spam, or' : 'Not there? Check WhatsApp, or'}
       />
     </div>
   )

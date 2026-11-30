@@ -4,7 +4,7 @@ import { forwardRef } from 'react'
 /**
  * The box a one-time code is typed into.
  *
- * One field, not six little boxes: it lets the phone offer the code from the SMS or
+ * One field, not six little boxes: it lets the phone offer the code from WhatsApp or
  * the email straight above the keyboard (`autocomplete="one-time-code"`), and a
  * pasted code with spaces or a dash still lands whole. Only digits are kept.
  */

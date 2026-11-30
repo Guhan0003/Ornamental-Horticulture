@@ -20,7 +20,7 @@ export function ResendLine({
 }) {
   const busy = Boolean(state.pending)
   const left = secondsLeft(wait, now)
-  const words = prompt ?? (isEmail ? 'Nothing yet? Check your spam folder, or' : 'Nothing yet?')
+  const words = prompt ?? (isEmail ? 'Nothing yet? Check your spam folder, or' : 'Nothing yet? Check WhatsApp, or')
 
   return (
     <div className="signin-resend">

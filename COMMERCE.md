@@ -157,10 +157,10 @@ that protects a launch date, so it is the one that must not rot.
 
 ## 5. Gates that are not code
 
-- **Vercel Hobby forbids commercial use.** Selling is commercial. Moving the
-  hosting is a hard prerequisite for stage 1 going live, not a nice-to-have.
-- **Supabase free pauses after a week of inactivity.** A paused database with a
-  price on the page is worse than no price.
+- **The shop is on AWS.** Amplify serves the site, Lightsail runs the API, RDS holds
+  the database and S3 holds the photos. See [DEPLOY.md](DEPLOY.md).
+- The API is still plain HTTP on the Lightsail address. Card payments need it on
+  HTTPS before a browser on the shop can talk to it.
 - A payment provider needs business details and a bank account; that paperwork
   takes longer than the code does.
 

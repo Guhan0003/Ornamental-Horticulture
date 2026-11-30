@@ -50,9 +50,8 @@ That single decision drives everything:
 ## Current status
 
 **Live at [www.stomatalworld.app](https://www.stomatalworld.app)**, with the catalogue
-priced and orders arriving on WhatsApp. The site answered at `stomatalworld.vercel.app`
-first and still does, because that is the address on the QR labels printed before the
-domain moved — and a printed label can never be changed.
+priced and orders arriving on WhatsApp. The shop is on Amplify, the API on Lightsail,
+the database on RDS and the photos in S3.
 
 Phase 2, QR codes for every plant and printable labels from the dashboard, is the work
 in front of us.

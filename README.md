@@ -7,11 +7,9 @@ simple page per plant, a home page that lists every plant with its price, and a 
 admin dashboard to manage them. Ordering is a WhatsApp message to the shop for now;
 see [COMMERCE.md](COMMERCE.md).
 
-**Live at [www.stomatalworld.app](https://www.stomatalworld.app).** `www` is the
-canonical host: `stomatalworld.app` redirects to it, and `stomatalworld.vercel.app`,
-the address the site launched on, still answers — a printed QR label cannot be
-changed, so nothing the site has ever been reached at is switched off.
-[DEPLOY.md](DEPLOY.md) lists the places the domain is written down.
+**Live at [www.stomatalworld.app](https://www.stomatalworld.app).** The shop is on
+Amplify, the API on Lightsail, the database on RDS and the photos in S3.
+[DEPLOY.md](DEPLOY.md) is the map.
 
 ---
 
@@ -132,8 +130,8 @@ break every label pointing at it. Rules:
 ### Images
 
 Photos are resized and converted to WebP when uploaded (a 7.5 MB phone photo comes out
-around 60 KB) and stored in Supabase Storage. Location data in the original photo is
-removed. Pages load fast even on a poor mobile connection.
+around 60 KB) and stored in S3, in `stomatalworld-general-bucket/images`. Location
+data in the original photo is removed. Pages load fast even on a poor mobile connection.
 
 ---
 
@@ -148,10 +146,9 @@ removed. Pages load fast even on a poor mobile connection.
 3. ~~**Admin: Add plant** tab~~
 4. ~~**Admin: All plants** tab~~: browse, edit, delete.
 5. ~~**Database migrations** (Alembic)~~
-6. ~~**Deploy** the frontend to Vercel and the backend to a host, with Supabase for the
-   database and images~~: live at [www.stomatalworld.app](https://www.stomatalworld.app),
-   the API as a second Vercel project, Supabase for the database and photos.
-   See [DEPLOY.md](DEPLOY.md).
+6. ~~**Deploy**~~: live at [www.stomatalworld.app](https://www.stomatalworld.app).
+   Amplify serves the shop, Lightsail runs the API, RDS holds the database and S3
+   holds the photos. See [DEPLOY.md](DEPLOY.md).
 
 Built since, on top of Phase 1: prices and the WhatsApp order button, the delivery
 check, *My list* and the order page, the dashboard's *Settings*, family shelves on the
@@ -176,7 +173,7 @@ otherwise.
 | A **Notes** section for extra remarks? (in the first idea, not in the Peace Lily sample) | Not shown |
 | **Draft / published** switch, so a half-written plant isn't public? | No, a plant is live as soon as it's saved |
 | **Formatting** in the long description (bold, lists, headings)? | No, plain text with paragraphs |
-| ~~Where does the **backend** run?~~ | **Decided:** Vercel, as a second project |
+| ~~Where does the **backend** run?~~ | **Decided:** a Lightsail instance in Mumbai |
 
 COMMERCE.md's §2 holds the open questions about selling: pot sizes, stock counts,
 several shops and delivery.
@@ -186,11 +183,10 @@ several shops and delivery.
 ## Repository layout
 
 ```
-frontend/    React 19 + Vite 7 + React Router   →  Vercel (www.stomatalworld.app)
-api/         three Vercel functions: link previews for a plant and an order, sitemap.xml
-server/      share.js — the meta-tag and sitemap logic those functions share
-backend/     FastAPI + SQLAlchemy               →  Vercel (stomatalworld-api.vercel.app)
-             Supabase                           →  Postgres database + image storage
+frontend/    React 19 + Vite 7 + React Router   →  Amplify (www.stomatalworld.app)
+backend/     FastAPI + SQLAlchemy               →  Lightsail (http://65.0.217.115)
+             RDS PostgreSQL                     →  database stomatalworld, Mumbai
+             S3 stomatalworld-general-bucket    →  photos, in images/
 brand/       the logo set, icons and Instagram artwork
 ```
 
@@ -225,7 +221,6 @@ npm run dev
 
 ## Deploying
 
-Frontend and backend are two Vercel projects from this repository, with Supabase for the
-database and photos. The shop answers at **www.stomatalworld.app** and the API at
-**stomatalworld-api.vercel.app**. Step-by-step, and the places the domain is written
-down: **[DEPLOY.md](DEPLOY.md)**.
+The shop is on Amplify at **www.stomatalworld.app**. The API is on Lightsail, the
+database is RDS, and the photos are in S3. **[DEPLOY.md](DEPLOY.md)** has the hosts,
+the environment variables and what a save does to the baked catalogue.
