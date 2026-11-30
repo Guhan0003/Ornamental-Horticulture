@@ -1,7 +1,7 @@
 """
-A plant's sizes, under /api/v1/plants/{slug}/variants. Registered only with
-ACCOUNTS_ENABLED, because only the cart needs them; the plant routes themselves
-never mention sizes, so the plant page and the baked catalogue are unchanged.
+A plant's sizes, under /api/v1/plants/{slug}/variants, for the cart. The plant
+routes themselves never mention sizes, so the plant page and the baked catalogue
+are unchanged.
 """
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Response, status

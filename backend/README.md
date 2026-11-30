@@ -149,9 +149,11 @@ Being built on `guhan/accounts-cart-orders`; the plan is
 the admin login above: their own tables, their own token type, and a token of one kind
 is refused where the other is expected.
 
-**The switch.** `ACCOUNTS_ENABLED=false` (the default) means the customer routes are not
-registered at all, so they answer `404` rather than refusing: the shop runs exactly as
-before. Set it to `true` in `.env` to work on them.
+**Always on.** The customer routes are always registered; there is no switch. Production
+will not start without `GOOGLE_CLIENT_ID` (customers sign in with Google) and an
+`OTP_HASH_KEY` of at least 32 characters. Real email and phone senders are not needed to
+start, but a provider that is chosen must have its keys. Only checkout keeps a switch,
+`CHECKOUT_ENABLED`, until it is built.
 
 **The tables**, from migration `0008` (`app/models/customer.py`):
 
@@ -175,8 +177,11 @@ before. Set it to `true` in `.env` to work on them.
 **Trying it locally, free.** With `EMAIL_PROVIDER=console` and `PHONE_OTP_PROVIDER=console`
 (the defaults) nothing is sent anywhere: the code is printed in the terminal running
 `uvicorn`, as a `[console email]` or `[console OTP]` line. Copy it from there into the
-sign-in sheet. Console is refused in production, by the settings and again by the
-factory that hands out senders.
+sign-in sheet. Console never sends in production: a code asked for on a console channel
+there answers `503` ("Sign-in codes by email aren't available yet.", or "by mobile") and
+nothing is stored, and the factory that hands out senders refuses console as well.
+Without `GOOGLE_CLIENT_ID` (development only), `auth/google` answers `503`
+"Google sign-in isn't set up." and the shop hides the button.
 
 **The real senders** (`app/services/providers/`), each switched by its env var:
 
@@ -222,7 +227,7 @@ report.
 It *adds*, so calling it twice doubles the quantities: the frontend must clear its own
 list as soon as a merge succeeds. What could not be added comes back in `skipped`.
 
-**The routes**, registered only with `ACCOUNTS_ENABLED`. All of `account/…` answers with
+**The routes**. All of `account/…` answers with
 `Cache-Control: private, no-store`, refusals included.
 
 | | |
@@ -292,8 +297,7 @@ as "nothing saved yet" rather than an error, so the code can ship a moment befor
 migration without a customer feeling it. Run them before deploying all the same.
 
 Migration `0008` adds the six customer tables (see [Customer accounts](#customer-accounts)).
-It only adds tables, and nothing reads them unless `ACCOUNTS_ENABLED` is on, so it can
-run before the code that uses them. Downgrading drops them and every customer in them:
+It only adds tables, so it can run before the code that uses them. Downgrading drops them and every customer in them:
 take a backup first on any database that has real customers.
 `tests/test_customer_migration.py` checks the migrated schema against the models with
 autogenerate's own comparison, so a model changed without a migration fails the suite.

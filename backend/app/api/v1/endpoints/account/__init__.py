@@ -1,5 +1,5 @@
 """
-Customer routes, under /api/v1/account. Registered only with ACCOUNTS_ENABLED.
+Customer routes, under /api/v1/account.
 
 Each part has its own file so they can be worked on separately:
 auth.py (signing in, codes, sessions), me.py (the profile, consent, deleting the

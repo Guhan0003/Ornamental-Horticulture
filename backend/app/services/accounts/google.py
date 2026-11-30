@@ -46,7 +46,7 @@ def verify_id_token(credential: str) -> GoogleProfile:
     if not settings.GOOGLE_CLIENT_ID:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Google sign-in is not set up",
+            detail="Google sign-in isn't set up.",
         )
 
     try:

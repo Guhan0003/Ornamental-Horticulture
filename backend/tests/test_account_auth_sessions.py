@@ -191,7 +191,6 @@ def test_logout_twice_or_without_a_cookie_is_fine(asha, account_client, outbox):
 def test_logout_all_signs_out_every_device(asha, db_session, outbox, monkeypatch):
     from app.db.session import get_db
 
-    monkeypatch.setattr(settings, "ACCOUNTS_ENABLED", True)
     monkeypatch.setattr(settings, "OTP_HASH_KEY", "test-otp-hash-key-" + "x" * 32)
     monkeypatch.setattr(settings, "OTP_RESEND_SECONDS", 0)
     app = create_app()

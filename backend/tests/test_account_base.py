@@ -1,18 +1,14 @@
-"""The shared base every account module stands on: the switch, and the two kinds of token."""
-
-from fastapi.testclient import TestClient
+"""The shared base every account module stands on: the routes, and the two kinds of token."""
 
 from app.core.config import settings
 from app.core.security import create_access_token, create_customer_access_token
-from app.main import create_app
 
 
-def test_account_routes_do_not_exist_with_accounts_off(monkeypatch):
-    monkeypatch.setattr(settings, "ACCOUNTS_ENABLED", False)
-    with TestClient(create_app()) as client:
-        # Anything under /account would answer 401 or 405 if it were registered.
-        assert client.post("/api/v1/account/auth/otp/send", json={}).status_code == 404
-        assert client.get("/api/v1/account/me").status_code == 404
+def test_the_account_routes_are_always_there(client):
+    """No switch: the plain app answers them, refusing an empty body rather than 404."""
+    assert client.post("/api/v1/account/auth/otp/send", json={}).status_code == 422
+    assert client.get("/api/v1/account/me").status_code == 401
+    assert client.get("/api/v1/account/cart").status_code == 401
 
 
 def test_a_customer_token_is_not_an_admin_token(client, make_customer):
@@ -64,10 +60,3 @@ def test_the_account_pages_can_read_retry_after_and_the_download_name(account_cl
     )
     exposed = response.headers.get("access-control-expose-headers", "").lower()
     assert "retry-after" in exposed and "content-disposition" in exposed
-
-
-def test_with_accounts_off_no_headers_are_exposed(monkeypatch):
-    monkeypatch.setattr(settings, "ACCOUNTS_ENABLED", False)
-    with TestClient(create_app()) as client:
-        response = client.get("/health", headers={"Origin": "http://localhost:5173"})
-    assert "access-control-expose-headers" not in response.headers

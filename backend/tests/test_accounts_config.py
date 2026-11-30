@@ -1,14 +1,13 @@
 """
 Settings for customer accounts, cart and orders (ACCOUNTS_AND_ORDERS.md, M0).
 
-The case that matters most is the first one below: with both switches off, the
-live shop's production settings must start exactly as they did before any of
-this existed. The rest check that switching accounts on in production cannot
-be done half-way.
+Customer accounts are always on, and customers sign in with Google, so
+production must not start without GOOGLE_CLIENT_ID and a long OTP_HASH_KEY. Real
+email and phone senders are not needed to start (codes on a console channel are
+refused at send time instead), but one that is chosen must have its keys.
 
-Every Settings here is built with _env_file=None, so the developer's .env
-(which has accounts switched on for local testing) and CI's lack of one give the
-same answers.
+Every Settings here is built with _env_file=None, so the developer's .env and
+CI's lack of one give the same answers.
 """
 
 from pathlib import Path
@@ -21,22 +20,16 @@ from app.core.config import Settings
 STRONG_KEY = "x" * 43
 OTP_KEY = "o" * 43
 
-# What production runs with today: nothing about accounts at all.
-TODAYS_PRODUCTION = {
+# Production with Google, and real senders for both kinds of code.
+PRODUCTION = {
     "ENVIRONMENT": "production",
     "SECRET_KEY": STRONG_KEY,
     "ADMIN_PASSWORD_HASH": "$2b$12$fake",
     "DATABASE_URL": "postgresql+psycopg://user:pw@pooler.supabase.com:6543/postgres",
     "SUPABASE_URL": "https://x.supabase.co",
     "SUPABASE_SERVICE_KEY": "sb_secret_example",
-}
-
-# Production with accounts on and every provider properly set up.
-ACCOUNTS_READY = {
-    **TODAYS_PRODUCTION,
-    "ACCOUNTS_ENABLED": True,
-    "OTP_HASH_KEY": OTP_KEY,
     "GOOGLE_CLIENT_ID": "1234-abc.apps.googleusercontent.com",
+    "OTP_HASH_KEY": OTP_KEY,
     "EMAIL_PROVIDER": "resend",
     "RESEND_API_KEY": "re_example",
     "PHONE_OTP_PROVIDER": "whatsapp",
@@ -53,7 +46,7 @@ RAZORPAY = {
 }
 
 NEW_KEYS = [
-    "ACCOUNTS_ENABLED", "CHECKOUT_ENABLED", "PUBLIC_SITE_URL",
+    "CHECKOUT_ENABLED", "PUBLIC_SITE_URL",
     "CUSTOMER_ACCESS_TOKEN_MINUTES", "CUSTOMER_SESSION_DAYS", "GOOGLE_CLIENT_ID",
     "OTP_LENGTH", "OTP_TTL_MINUTES", "OTP_MAX_ATTEMPTS", "OTP_RESEND_SECONDS",
     "OTP_HASH_KEY", "EMAIL_PROVIDER", "EMAIL_FROM", "RESEND_API_KEY", "AWS_REGION",
@@ -76,13 +69,11 @@ def build(base=None, **overrides):
     return Settings(_env_file=None, **{**(base or {}), **overrides})
 
 
-# --- Off by default ---------------------------------------------------------
+# --- Defaults -----------------------------------------------------------------
 
 
-def test_both_switches_are_off_by_default():
-    settings = build()
-    assert settings.ACCOUNTS_ENABLED is False
-    assert settings.CHECKOUT_ENABLED is False
+def test_checkout_is_off_by_default():
+    assert build().CHECKOUT_ENABLED is False
 
 
 def test_providers_default_to_the_free_stand_ins():
@@ -102,96 +93,93 @@ def test_defaults_match_env_example():
         assert getattr(from_example, key) == getattr(defaults, key), key
 
 
-# --- Today's production must keep starting ----------------------------------
-
-
-def test_production_with_both_switches_off_needs_nothing_new():
-    settings = build(TODAYS_PRODUCTION)
-    assert settings.is_production
-    assert not settings.ACCOUNTS_ENABLED
-    assert settings.OTP_HASH_KEY == ""
-    assert settings.GOOGLE_CLIENT_ID == ""
-
-
-def test_production_with_switches_off_tolerates_console_providers_explicitly():
-    """Spelling out today's defaults in the hosting dashboard must not break it."""
-    settings = build(
-        TODAYS_PRODUCTION,
-        ACCOUNTS_ENABLED=False,
-        CHECKOUT_ENABLED=False,
-        EMAIL_PROVIDER="console",
-        PHONE_OTP_PROVIDER="console",
-        PAYMENT_PROVIDER="none",
-    )
-    assert settings.is_production
-
-
-def test_production_with_accounts_on_and_everything_set_starts():
-    assert build(ACCOUNTS_READY).ACCOUNTS_ENABLED
-
-
-def test_development_with_accounts_on_may_use_console_and_no_keys():
+def test_development_may_use_console_and_no_keys():
     """Local testing needs nothing signed up for (plan §2)."""
-    settings = build(ACCOUNTS_ENABLED=True)
+    settings = build()
     assert settings.EMAIL_PROVIDER == "console"
     assert settings.OTP_HASH_KEY == ""
 
 
-# --- Checkout needs accounts, everywhere -------------------------------------
+def test_development_starts_without_google():
+    """The shop hides the Google button when there is no client ID."""
+    assert build().GOOGLE_CLIENT_ID == ""
 
 
-@pytest.mark.parametrize("environment", ["development", "production"])
-def test_checkout_without_accounts_is_refused(environment):
-    base = TODAYS_PRODUCTION if environment == "production" else {}
-    with pytest.raises(ValueError, match="CHECKOUT_ENABLED needs ACCOUNTS_ENABLED"):
-        build(base, ENVIRONMENT=environment, CHECKOUT_ENABLED=True)
+# --- Production: Google and the OTP key --------------------------------------
+
+
+def test_production_with_sign_in_set_up_starts():
+    assert build(PRODUCTION).is_production
+
+
+def test_production_refuses_a_missing_google_client_id():
+    with pytest.raises(ValueError, match="GOOGLE_CLIENT_ID"):
+        build(PRODUCTION, GOOGLE_CLIENT_ID="")
+
+
+def test_checkout_may_be_switched_on_alone():
+    """Accounts are always there, so checkout needs no other switch."""
+    assert build(CHECKOUT_ENABLED=True).CHECKOUT_ENABLED
+    assert build(PRODUCTION, CHECKOUT_ENABLED=True).CHECKOUT_ENABLED
 
 
 def test_checkout_without_payments_is_allowed():
     """Orders handed to WhatsApp before payments exist (decision D4)."""
-    settings = build(ACCOUNTS_READY, CHECKOUT_ENABLED=True, PAYMENT_PROVIDER="none")
+    settings = build(PRODUCTION, CHECKOUT_ENABLED=True, PAYMENT_PROVIDER="none")
     assert settings.CHECKOUT_ENABLED
 
 
-# --- Production with accounts on: no half-measures --------------------------
-
-
-def test_production_accounts_refuse_a_missing_otp_key():
+def test_production_refuses_a_missing_otp_key():
     with pytest.raises(ValueError, match="OTP_HASH_KEY"):
-        build(ACCOUNTS_READY, OTP_HASH_KEY="")
+        build(PRODUCTION, OTP_HASH_KEY="")
 
 
-def test_production_accounts_refuse_a_short_otp_key():
+def test_production_refuses_a_short_otp_key():
     with pytest.raises(ValueError, match="OTP_HASH_KEY"):
-        build(ACCOUNTS_READY, OTP_HASH_KEY="short")
+        build(PRODUCTION, OTP_HASH_KEY="short")
 
 
-def test_production_accounts_refuse_a_missing_google_client_id():
+def test_production_starts_with_console_senders():
+    """
+    Codes by email or mobile are not needed to sign in with Google, so production
+    starts without real senders; otp.require_a_real_sender refuses those codes.
+    """
+    settings = build(
+        PRODUCTION,
+        EMAIL_PROVIDER="console",
+        RESEND_API_KEY="",
+        PHONE_OTP_PROVIDER="console",
+        WHATSAPP_PHONE_NUMBER_ID="",
+        WHATSAPP_ACCESS_TOKEN="",
+        WHATSAPP_OTP_TEMPLATE="",
+    )
+    assert settings.EMAIL_PROVIDER == "console"
+    assert settings.PHONE_OTP_PROVIDER == "console"
+
+
+def test_production_refuses_the_bare_defaults():
+    """What production ran with before accounts no longer starts."""
+    bare = {k: v for k, v in PRODUCTION.items() if k in (
+        "ENVIRONMENT", "SECRET_KEY", "ADMIN_PASSWORD_HASH", "DATABASE_URL",
+        "SUPABASE_URL", "SUPABASE_SERVICE_KEY",
+    )}
     with pytest.raises(ValueError, match="GOOGLE_CLIENT_ID"):
-        build(ACCOUNTS_READY, GOOGLE_CLIENT_ID="")
-
-
-def test_production_accounts_refuse_console_email():
-    with pytest.raises(ValueError, match="EMAIL_PROVIDER is 'console'"):
-        build(ACCOUNTS_READY, EMAIL_PROVIDER="console")
-
-
-def test_production_accounts_refuse_console_phone_codes():
-    with pytest.raises(ValueError, match="PHONE_OTP_PROVIDER is 'console'"):
-        build(ACCOUNTS_READY, PHONE_OTP_PROVIDER="console")
+        build(bare)
+    with pytest.raises(ValueError, match="OTP_HASH_KEY"):
+        build(bare, GOOGLE_CLIENT_ID="1234-abc.apps.googleusercontent.com")
 
 
 def test_production_resend_needs_its_api_key():
     with pytest.raises(ValueError, match="RESEND_API_KEY"):
-        build(ACCOUNTS_READY, RESEND_API_KEY="")
+        build(PRODUCTION, RESEND_API_KEY="")
 
 
 def test_production_ses_needs_both_aws_keys():
     with pytest.raises(ValueError, match="AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY"):
-        build(ACCOUNTS_READY, EMAIL_PROVIDER="ses")
+        build(PRODUCTION, EMAIL_PROVIDER="ses")
 
     settings = build(
-        ACCOUNTS_READY,
+        PRODUCTION,
         EMAIL_PROVIDER="ses",
         AWS_ACCESS_KEY_ID="AKIAEXAMPLE",
         AWS_SECRET_ACCESS_KEY="secret",
@@ -204,15 +192,15 @@ def test_production_ses_needs_both_aws_keys():
 )
 def test_production_whatsapp_needs_all_three_keys(missing):
     with pytest.raises(ValueError, match=missing):
-        build(ACCOUNTS_READY, **{missing: ""})
+        build(PRODUCTION, **{missing: ""})
 
 
 def test_production_msg91_needs_both_keys():
     with pytest.raises(ValueError, match="MSG91_AUTH_KEY, MSG91_OTP_TEMPLATE_ID"):
-        build(ACCOUNTS_READY, PHONE_OTP_PROVIDER="msg91")
+        build(PRODUCTION, PHONE_OTP_PROVIDER="msg91")
 
     settings = build(
-        ACCOUNTS_READY,
+        PRODUCTION,
         PHONE_OTP_PROVIDER="msg91",
         MSG91_AUTH_KEY="auth",
         MSG91_OTP_TEMPLATE_ID="tmpl",
@@ -223,7 +211,7 @@ def test_production_msg91_needs_both_keys():
 # --- Razorpay needs its keys wherever it is chosen ---------------------------
 
 
-@pytest.mark.parametrize("base", [{}, ACCOUNTS_READY], ids=["development", "production"])
+@pytest.mark.parametrize("base", [{}, PRODUCTION], ids=["development", "production"])
 @pytest.mark.parametrize("missing", ["RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET"])
 def test_razorpay_needs_all_three_keys(base, missing):
     with pytest.raises(ValueError, match=missing):
@@ -231,7 +219,7 @@ def test_razorpay_needs_all_three_keys(base, missing):
 
 
 def test_production_checkout_with_razorpay_and_its_keys_starts():
-    settings = build(ACCOUNTS_READY, CHECKOUT_ENABLED=True, **RAZORPAY)
+    settings = build(PRODUCTION, CHECKOUT_ENABLED=True, **RAZORPAY)
     assert settings.PAYMENT_PROVIDER == "razorpay"
 
 

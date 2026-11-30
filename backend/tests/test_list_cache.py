@@ -155,30 +155,15 @@ def test_pressing_the_order_button_is_never_kept_at_the_edge(client, admin_heade
     assert "s-maxage" not in cache_control(response)
 
 
-def test_the_api_does_not_ask_for_credentialed_requests(db_session, monkeypatch):
+def test_the_api_allows_credentialed_requests_from_the_shop(client):
     """
-    With customer accounts off — the live shop today — nothing uses cookies: the
-    dashboard signs in with a bearer token it keeps itself. Asking for credentials
-    then would widen what a browser sends for nothing in return. (With accounts on,
-    the customer refresh cookie needs them; test_account_auth_sessions covers that.)
-
-    Built with accounts off explicitly, so a developer's .env with them on does not
-    change what this checks.
+    The customer refresh cookie needs credentials on, and that is safe only
+    because the allowed origins are a list and our own preview pattern, never "*":
+    the browser must be told the shop's own origin back, not a wildcard.
     """
-    from fastapi.testclient import TestClient
+    response = client.get("/api/v1/plants", headers={**PHONE, "Origin": SHOP})
 
-    from app.core.config import settings
-    from app.db.session import get_db
-    from app.main import create_app
-
-    monkeypatch.setattr(settings, "ACCOUNTS_ENABLED", False)
-    shop_api = create_app()
-    shop_api.dependency_overrides[get_db] = lambda: db_session
-
-    with TestClient(shop_api) as client:
-        response = client.get("/api/v1/plants", headers={**PHONE, "Origin": SHOP})
-
-    assert "access-control-allow-credentials" not in response.headers
+    assert response.headers["access-control-allow-credentials"] == "true"
     assert response.headers["access-control-allow-origin"] == SHOP
 
 

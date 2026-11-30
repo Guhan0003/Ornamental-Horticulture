@@ -54,6 +54,9 @@ def request_code(db: Session, *, purpose: str, channel: str, destination: str, i
     sent nothing. Signing up has to say "you already have an account", so what it
     can be asked about is capped per client instead.
     """
+    # Before anything is looked up, so that a channel with no real sender yet
+    # answers the same for every address, with an account or without.
+    otp.require_a_real_sender(channel)
     destination = otp.normalize_destination(channel, destination)
     # Waited out by every request, for an address with an account or without, so
     # that the lock itself gives nothing away.

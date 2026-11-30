@@ -114,10 +114,9 @@ class Settings(BaseSettings):
     MEDIA_URL: str = "/media"
 
     # --- Customer accounts, cart and orders (ACCOUNTS_AND_ORDERS.md) ---------
-    # Off means the routes are not registered at all, the rule COMMERCE.md §4
-    # set for prices: gate the API, not just the button. Both off is the live
-    # shop today, and asks for nothing else in this section.
-    ACCOUNTS_ENABLED: bool = False
+    # Customer accounts are always on. Checkout is not built yet, so it keeps
+    # its own switch: off means its routes are not registered at all, the rule
+    # COMMERCE.md §4 set for prices: gate the API, not just the button.
     CHECKOUT_ENABLED: bool = False
 
     # Where the shop itself answers, for links in emails and OAuth origins.
@@ -130,7 +129,9 @@ class Settings(BaseSettings):
 
     # Continue with Google. Only the client ID is needed: the browser gets a
     # signed ID token, and this server checks Google's signature and our
-    # audience on it.
+    # audience on it. Required in production; in development it may be left
+    # empty, and then the shop hides the button and /account/auth/google
+    # answers 503.
     GOOGLE_CLIENT_ID: str = ""
 
     # One-time codes. Fewer than four digits is guessable inside the attempt
@@ -214,58 +215,36 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
-    def _require_accounts_for_checkout(self) -> "Settings":
-        """
-        Checkout signs the customer in first, so it cannot run without accounts.
-        Checked in every environment: it is a mistake in the config wherever it
-        is made, not only in production.
-        """
-        if self.CHECKOUT_ENABLED and not self.ACCOUNTS_ENABLED:
-            raise ValueError(
-                "CHECKOUT_ENABLED needs ACCOUNTS_ENABLED=true as well: checkout asks "
-                "the customer to sign in, and with accounts off there is nothing to "
-                "sign in to."
-            )
-        return self
-
-    @model_validator(mode="after")
     def _require_real_sign_in_in_production(self) -> "Settings":
         """
-        With accounts on in production, every way of signing in has to really
-        work, and no customer's code may end up in the server logs.
+        Customer accounts are always on, and customers sign in with Google, so
+        production needs GOOGLE_CLIENT_ID, and OTP_HASH_KEY at least
+        MIN_OTP_HASH_KEY_LENGTH long for the codes that will prove a mobile
+        number at order time.
 
-        With accounts off, which is the live shop today, none of this is asked
-        for, so the current production environment keeps starting unchanged.
+        A real email or phone sender is not needed to start. While either is
+        still `console`, its codes are refused in production with a 503 rather
+        than printed into the logs (otp.require_a_real_sender). A real provider
+        that is chosen must have its keys.
+
+        In development Google is optional: without a client ID the shop hides
+        the button and the route answers 503.
         """
-        if not (self.is_production and self.ACCOUNTS_ENABLED):
+        if not self.is_production:
             return self
+
+        if not self.GOOGLE_CLIENT_ID:
+            raise ValueError(
+                "Set GOOGLE_CLIENT_ID in production; customers sign in with Google, "
+                "and without it nobody can."
+            )
 
         if len(self.OTP_HASH_KEY) < MIN_OTP_HASH_KEY_LENGTH:
             raise ValueError(
                 f"Set OTP_HASH_KEY to at least {MIN_OTP_HASH_KEY_LENGTH} characters "
-                "before switching accounts on in production; it is what stops a "
-                "copy of the database from giving away the codes:\n"
+                "in production; it is what stops a copy of the database from "
+                "giving away the codes:\n"
                 '  python -c "import secrets; print(secrets.token_urlsafe(32))"'
-            )
-
-        if not self.GOOGLE_CLIENT_ID:
-            raise ValueError(
-                "Set GOOGLE_CLIENT_ID before switching accounts on in production; "
-                "without it the Continue with Google button cannot work."
-            )
-
-        if self.EMAIL_PROVIDER == "console":
-            raise ValueError(
-                "EMAIL_PROVIDER is 'console', which prints customers' sign-in codes "
-                "into the server logs instead of emailing them. Set it to 'resend' "
-                "or 'ses' in production."
-            )
-
-        if self.PHONE_OTP_PROVIDER == "console":
-            raise ValueError(
-                "PHONE_OTP_PROVIDER is 'console', which prints customers' sign-in "
-                "codes into the server logs instead of sending them. Set it to "
-                "'whatsapp' or 'msg91' in production."
             )
 
         self._require_keys("EMAIL_PROVIDER", EMAIL_PROVIDER_KEYS[self.EMAIL_PROVIDER])

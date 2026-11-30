@@ -23,9 +23,10 @@ that ships *dark* behind a switch, so `main` can take it without the live shop c
 
 1. **Reading stays free.** Nobody is asked to sign in to look at a plant or build a cart.
    Sign-in is asked for at checkout, and for order history and addresses.
-2. **Every module ships dark.** `ACCOUNTS_ENABLED` / `CHECKOUT_ENABLED` on the server decide
-   whether the routes are registered at all; `VITE_ACCOUNTS_ENABLED` at build time keeps
-   the code out of the bundle. Same rule as COMMERCE.md §4.
+2. **Unfinished modules ship dark.** Customer accounts are always on (no switch). Checkout
+   is behind `CHECKOUT_ENABLED` on the server, which decides whether its routes are
+   registered at all. Same rule as COMMERCE.md §4. The account code is still lazy-loaded,
+   so a plant page's first load stays light.
 3. **The server decides the price.** The cart and checkout re-read prices and stock from
    the database. The baked catalogue and the phone's copy are only for display.
 4. **Providers sit behind an interface.** Email, phone OTP, payments and shipping each
@@ -168,7 +169,7 @@ Either one can confirm the order; the second one is a no-op.
 
 ## 5. API, new routes
 
-Under `/api/v1/account/…` (registered only with `ACCOUNTS_ENABLED`):
+Under `/api/v1/account/…` (always registered):
 
 `POST auth/google` · `POST auth/otp/send` · `POST auth/otp/verify` · `POST auth/refresh` ·
 `POST auth/logout` · `GET/PATCH me` · `POST me/verify-phone` · `POST me/verify-email` ·
@@ -263,7 +264,7 @@ Real senders are built: Resend for email, WhatsApp Cloud API and MSG91 for phone
 **M2 — Accounts (frontend)**
 - [x] Sign-in sheet: Continue with Google, or email / phone with a code
 - [x] `/account`: name, email, phone (with verify), addresses (door no., building, street, landmark, city, state, pincode)
-- [x] Content security policy allows Google's sign-in script; code-split behind `VITE_ACCOUNTS_ENABLED`
+- [x] Content security policy allows Google's sign-in script; the account code is in its own lazy chunk
 
 *Notes:* built on the shared client in `frontend/src/account/` (token in memory, one renewal shared across callers and tabs, no request for visitors who never signed in). Not yet run against the real backend or with a real Google client ID; follow-ups: let `/auth/otp/send` say the code length (the screens assume 6), and give one-off notices one shared home instead of `account/pages/parts/notice.js`.
 
@@ -310,8 +311,8 @@ do.** Not yet run on Postgres: the partial unique index and the backfill should 
 Before this branch's code reaches the live shop:
 
 1. **Run the migrations first.** `ENV_FILE=.env.production alembic upgrade head` (0008, 0009) *before* the deploy: from 0009 on, every plant save in the dashboard also writes the plant's default size, so new code against the old database would fail on the first save.
-2. Keep `ACCOUNTS_ENABLED` / `VITE_ACCOUNTS_ENABLED` off for the first deploy; switch on only after the providers, Google client ID and `api.stomatalworld.app` (D6) are set.
-3. The shop's content security policy allows Google's sign-in script; it only loads when someone opens sign-in.
+2. Accounts are always on, so production must have `GOOGLE_CLIENT_ID` (and `VITE_GOOGLE_CLIENT_ID` in the Amplify build) and an `OTP_HASH_KEY` of at least 32 characters, or the API will not start. Real email and phone senders are optional for now: while one is `console`, codes on that channel answer 503 in production instead of being logged.
+3. The shop's content security policy (`customHttp.yml` on Amplify) allows Google's sign-in script; it only loads when someone opens sign-in.
 
 ## 9. Decisions needed before M1 starts
 

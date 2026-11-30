@@ -81,6 +81,29 @@ def normalize_destination(channel: str, destination: str) -> str:
     return phone
 
 
+def require_a_real_sender(channel: str) -> None:
+    """
+    In production, a 503 for a channel whose sender is still the console
+    stand-in, which would print the customer's code into the server logs.
+
+    Production may start with either sender still `console` (customers sign in
+    with Google for now), so this is what keeps codes out of the logs. Asked
+    before anything is counted or stored.
+    """
+    if not settings.is_production:
+        return
+    if channel == "email" and settings.EMAIL_PROVIDER == "console":
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Sign-in codes by email aren't available yet.",
+        )
+    if channel == "phone" and settings.PHONE_OTP_PROVIDER == "console":
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Sign-in codes by mobile aren't available yet.",
+        )
+
+
 def stored_channel(channel: str) -> str:
     """What carried the code: email, whatsapp or sms. The console stand-in counts as sms."""
     if channel == "email":
@@ -105,6 +128,7 @@ def send_code(
     failed send leaves no code behind that could be guessed at, and does not
     count against the customer's limits either.
     """
+    require_a_real_sender(channel)
     now = _now()
     check_limits(db, destination, ip, now)
 
@@ -129,6 +153,7 @@ def send_no_account(db: Session, *, purpose: str, destination: str, ip: str) -> 
     flooded with these any more than with codes, and the cooldown that follows
     is the same whether or not there is an account.
     """
+    require_a_real_sender("email")
     now = _now()
     check_limits(db, destination, ip, now)
 

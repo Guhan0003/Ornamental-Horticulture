@@ -46,6 +46,8 @@ PRODUCTION = {
     "DATABASE_URL": "postgresql+psycopg://user:pw@pooler.supabase.com:6543/postgres",
     "SUPABASE_URL": "https://x.supabase.co",
     "SUPABASE_SERVICE_KEY": "sb_secret_example",
+    "GOOGLE_CLIENT_ID": "1234-abc.apps.googleusercontent.com",
+    "OTP_HASH_KEY": "o" * 43,
 }
 
 
@@ -133,16 +135,18 @@ def test_console_phone_otp_logs_the_code(caplog):
 
 def test_console_email_is_never_handed_out_in_production():
     """
-    Settings already refuse console with accounts on; the factory refuses it
-    in production even with accounts off, as a second lock.
+    Production may start with console senders (otp.require_a_real_sender answers
+    503 before a code is made); the factory refuses them too, as a second lock.
     """
     config = Settings(_env_file=None, **PRODUCTION)
+    assert config.is_production and config.EMAIL_PROVIDER == "console"
     with pytest.raises(RuntimeError, match="EMAIL_PROVIDER is 'console'"):
         get_email_sender(config)
 
 
 def test_console_phone_otp_is_never_handed_out_in_production():
     config = Settings(_env_file=None, **PRODUCTION)
+    assert config.is_production and config.PHONE_OTP_PROVIDER == "console"
     with pytest.raises(RuntimeError, match="PHONE_OTP_PROVIDER is 'console'"):
         get_phone_otp_sender(config)
 

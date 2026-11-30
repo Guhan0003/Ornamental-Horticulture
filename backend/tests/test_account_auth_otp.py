@@ -11,11 +11,9 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi import HTTPException
-from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
 from app.core.config import settings
-from app.main import create_app
 from app.models.customer import OtpChallenge, SignInFailure, User, UserConsent, UserSession
 from app.services.accounts import otp, sign_in_guard
 from app.services.accounts.otp_email import LIVE_SITE_URL
@@ -290,6 +288,8 @@ def test_the_links_follow_the_environment(
     # A localhost link is fine for the owner trying it out, never for a customer.
     monkeypatch.setattr(settings, "ENVIRONMENT", environment)
     monkeypatch.setattr(settings, "PUBLIC_SITE_URL", configured)
+    # A real provider, as production needs before it sends any email at all.
+    monkeypatch.setattr(settings, "EMAIL_PROVIDER", "resend")
     send(account_client, NOBODY)
     send(account_client, EMAIL)
 
@@ -599,20 +599,87 @@ def test_an_account_blocked_after_the_code_was_sent_cannot_sign_in(
     assert "sw_refresh" not in response.cookies
 
 
-def test_routes_are_gone_with_accounts_off(monkeypatch):
-    monkeypatch.setattr(settings, "ACCOUNTS_ENABLED", False)
-    with TestClient(create_app()) as client:
-        for path in (
-            SEND,
-            VERIFY,
-            "/api/v1/account/auth/signup",
-            "/api/v1/account/auth/login",
-            "/api/v1/account/auth/password/reset",
-            "/api/v1/account/auth/google",
-            "/api/v1/account/auth/refresh",
-            "/api/v1/account/auth/logout",
-            "/api/v1/account/auth/logout-all",
-            "/api/v1/account/auth/verify/send",
-            "/api/v1/account/auth/verify/confirm",
-        ):
-            assert client.post(path, json={}).status_code == 404, path
+# ---------------------------------------------------------------- console senders in production
+
+
+NO_EMAIL_CODES = "Sign-in codes by email aren't available yet."
+NO_MOBILE_CODES = "Sign-in codes by mobile aren't available yet."
+
+
+@pytest.fixture
+def production(monkeypatch):
+    """Production with both senders still the console stand-ins."""
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    monkeypatch.setattr(settings, "EMAIL_PROVIDER", "console")
+    monkeypatch.setattr(settings, "PHONE_OTP_PROVIDER", "console")
+
+
+@pytest.mark.parametrize(
+    "channel, destination, purpose, detail",
+    [
+        ("email", EMAIL, "sign_in", NO_EMAIL_CODES),  # send_code
+        ("email", NOBODY, "sign_in", NO_EMAIL_CODES),  # send_no_account
+        ("email", NOBODY, "reset_password", NO_EMAIL_CODES),  # send_no_account
+        ("email", "new@example.com", "sign_up", NO_EMAIL_CODES),  # send_code
+        ("phone", PHONE, "sign_in", NO_MOBILE_CODES),  # send_code
+        ("phone", "+919000000000", "sign_in", NO_MOBILE_CODES),  # nobody: same answer
+        ("phone", "+919000000000", "sign_up", NO_MOBILE_CODES),  # send_code
+    ],
+)
+def test_in_production_a_console_channel_sends_and_stores_nothing(
+    asha, account_client, outbox, db_session, production, channel, destination, purpose, detail
+):
+    response = send(account_client, destination, channel, purpose=purpose)
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == detail
+    assert outbox.codes == {} and outbox.emails == []
+    assert count(db_session, OtpChallenge) == 0
+
+
+@pytest.mark.parametrize(
+    "channel, destination, detail",
+    [("email", "new@example.com", NO_EMAIL_CODES), ("phone", "98765 43210", NO_MOBILE_CODES)],
+)
+def test_in_production_adding_a_contact_on_a_console_channel_is_refused(
+    account_client, outbox, db_session, make_customer, production, channel, destination, detail
+):
+    _, headers = make_customer(email="ravi@example.com")
+    response = account_client.post(
+        "/api/v1/account/auth/verify/send",
+        json={"channel": channel, "destination": destination},
+        headers=headers,
+    )
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == detail
+    assert outbox.codes == {} and outbox.emails == []
+    assert count(db_session, OtpChallenge) == 0
+
+
+@pytest.mark.parametrize("channel", ["email", "phone"])
+def test_the_send_paths_themselves_refuse_a_console_channel(
+    db_session, outbox, production, channel
+):
+    """The guarantee sits on otp's own send paths, whoever calls them."""
+    destination = EMAIL if channel == "email" else PHONE
+    with pytest.raises(HTTPException) as refused:
+        otp.send_code(
+            db_session, purpose="sign_in", channel=channel, destination=destination, ip="1.2.3.4"
+        )
+    assert refused.value.status_code == 503
+
+    if channel == "email":
+        with pytest.raises(HTTPException) as refused:
+            otp.send_no_account(db_session, purpose="sign_in", destination=NOBODY, ip="1.2.3.4")
+        assert refused.value.status_code == 503
+    assert outbox.codes == {} and outbox.emails == []
+    assert count(db_session, OtpChallenge) == 0
+
+
+def test_in_production_a_real_sender_still_sends(asha, account_client, outbox, production, monkeypatch):
+    monkeypatch.setattr(settings, "EMAIL_PROVIDER", "resend")
+    assert send(account_client).status_code == 202
+    assert EMAIL in outbox.codes
+    # The phone is still console, and still refused.
+    assert send(account_client, PHONE, "phone").status_code == 503

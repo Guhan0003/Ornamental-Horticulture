@@ -1,14 +1,11 @@
 """
 A plant's sizes: the default kept in step with the plant, and the admin API that
-sets the list. With accounts off, nothing about plants changes at all.
+sets the list. The plant routes themselves answer exactly as they did before sizes.
 """
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from app.core.config import settings
-from app.main import create_app
 from app.models.plant import Plant
 from app.models.plant_variant import PlantVariant
 from app.services import variants as variants_service
@@ -329,22 +326,7 @@ def test_empty_skus_are_no_skus(account_client, admin_headers, lily):
     assert [v["sku"] for v in response.json()] == [None, None]
 
 
-# ---------------------------------------------------------------- accounts off
-
-
-def test_with_accounts_off_the_sizes_routes_do_not_exist(db_session, admin_headers, monkeypatch):
-    from app.db.session import get_db
-
-    # Built here, not taken from `client`, whose routes follow the developer's .env.
-    monkeypatch.setattr(settings, "ACCOUNTS_ENABLED", False)
-    shop = create_app()
-    shop.dependency_overrides[get_db] = lambda: db_session
-    with TestClient(shop) as client:
-        make_plant(client, admin_headers)
-        assert client.get(URL).status_code == 404
-        assert client.put(URL, headers=admin_headers, json={"variants": []}).status_code == 404
-        # The sizes are still kept in step underneath, ready for the day accounts go on.
-        assert default_of(db_session).is_default
+# ---------------------------------------------------------------- the plant routes
 
 
 SUMMARY_KEYS = {
@@ -363,28 +345,20 @@ def comparable(body):
     return {k: v for k, v in body.items() if k not in {"id", "slug", "created_at", "updated_at", "related"}}
 
 
-@pytest.mark.parametrize("accounts", [False, True])
-def test_the_public_plant_answers_are_what_they_were(db_session, admin_headers, monkeypatch, accounts):
+def test_the_public_plant_answers_are_what_they_were(client, admin_headers, monkeypatch):
     """
     The list and the page have exactly the keys they had before sizes existed, and
-    the same values as a plant saved with the sizes code switched off entirely,
-    whichever way the accounts switch is set.
+    the same values as a plant saved with the sizes code switched off entirely.
     """
-    from app.db.session import get_db
-
-    monkeypatch.setattr(settings, "ACCOUNTS_ENABLED", accounts)
-    shop = create_app()
-    shop.dependency_overrides[get_db] = lambda: db_session
     fields = {"price_minor": 39900, "original_price_minor": 49900, "price_note": "with pot"}
 
-    with TestClient(shop) as client:
-        make_plant(client, admin_headers, slug="with-sizes", **fields)
-        with monkeypatch.context() as off:
-            off.setattr(variants_service, "sync_default_from_plant", lambda db, plant: None)
-            make_plant(client, admin_headers, slug="without-sizes", **fields)
+    make_plant(client, admin_headers, slug="with-sizes", **fields)
+    with monkeypatch.context() as off:
+        off.setattr(variants_service, "sync_default_from_plant", lambda db, plant: None)
+        make_plant(client, admin_headers, slug="without-sizes", **fields)
 
-        listed = client.get("/api/v1/plants")
-        pages = {slug: client.get(f"/api/v1/plants/{slug}") for slug in ("with-sizes", "without-sizes")}
+    listed = client.get("/api/v1/plants")
+    pages = {slug: client.get(f"/api/v1/plants/{slug}") for slug in ("with-sizes", "without-sizes")}
 
     assert listed.status_code == 200
     with_sizes, without_sizes = sorted(listed.json(), key=lambda p: p["slug"] != "with-sizes")

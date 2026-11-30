@@ -13,9 +13,11 @@ def production(**overrides):
         "DATABASE_URL": "postgresql+psycopg://user:pw@pooler.supabase.com:6543/postgres",
         "SUPABASE_URL": "https://x.supabase.co",
         "SUPABASE_SERVICE_KEY": "sb_secret_example",
+        # Customer sign-in, which production always needs (test_accounts_config).
+        "GOOGLE_CLIENT_ID": "1234-abc.apps.googleusercontent.com",
+        "OTP_HASH_KEY": "o" * 43,
     }
-    # Not the developer's .env: one with accounts switched on for local testing
-    # would otherwise make every production case here about accounts instead.
+    # Not the developer's .env, whose values would otherwise leak into every case.
     return Settings(_env_file=None, **{**defaults, **overrides})
 
 

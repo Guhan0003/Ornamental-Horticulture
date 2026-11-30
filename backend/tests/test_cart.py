@@ -4,11 +4,9 @@ limits it shares with My list, and the merge of the phone's list at sign-in.
 """
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from app.core.config import settings
-from app.main import create_app
 from app.models.cart import Cart, CartItem
 from tests.test_variants import default_of, make_plant
 
@@ -492,26 +490,10 @@ def test_a_merge_goes_into_your_own_cart_only(shop, asha, make_customer):
     assert shop.client.get(CART, headers=ravi).json()["lines"] == []
 
 
-# ---------------------------------------------------------------- switched off
+# ---------------------------------------------------------------- CORS
 
 
-def test_with_accounts_off_there_is_no_cart(monkeypatch):
-    monkeypatch.setattr(settings, "ACCOUNTS_ENABLED", False)
-    with TestClient(create_app()) as client:
-        assert client.get(CART).status_code == 404
-        assert client.put(f"{CART}/items/1", json={"quantity": 1}).status_code == 404
-        assert client.post(f"{CART}/merge", json={"items": []}).status_code == 404
-        assert client.delete(CART).status_code == 404
-        assert client.get("/api/v1/account/wishlist").status_code == 404
-        # Nor may a browser send PUT across sites.
-        preflight = client.options(
-            "/api/v1/plants",
-            headers={"Origin": settings.CORS_ORIGINS[0], "Access-Control-Request-Method": "PUT"},
-        )
-        assert "PUT" not in preflight.headers.get("access-control-allow-methods", "")
-
-
-def test_with_accounts_on_a_browser_may_send_put(account_client):
+def test_a_browser_may_send_put(account_client):
     preflight = account_client.options(
         CART + "/items/1",
         headers={"Origin": settings.CORS_ORIGINS[0], "Access-Control-Request-Method": "PUT"},

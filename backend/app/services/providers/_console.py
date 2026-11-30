@@ -16,9 +16,10 @@ logger = logging.getLogger("stomatalworld.console_sender")
 
 def refuse_in_production(config: Settings, setting: str) -> None:
     """
-    The settings checks already refuse `console` in production once accounts
-    are on. This is the second lock: a console sender prints a customer's code
-    into the server logs, so it is never handed out in production at all.
+    In production a code on a `console` channel is already answered with a 503
+    before it is made (otp.require_a_real_sender). This is the second lock: a
+    console sender prints a customer's code into the server logs, so it is
+    never handed out in production at all.
     """
     if config.is_production:
         raise RuntimeError(

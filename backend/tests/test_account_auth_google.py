@@ -5,12 +5,10 @@ import time
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
-from fastapi.testclient import TestClient
 from jwt.algorithms import RSAAlgorithm
 from sqlalchemy import func, select
 
 from app.core.config import settings
-from app.main import create_app
 from app.models.customer import User, UserConsent, UserIdentity
 from app.services.accounts import google
 
@@ -175,7 +173,25 @@ def test_google_without_a_client_id_is_not_set_up(account_client, key, monkeypat
     monkeypatch.setattr(settings, "GOOGLE_CLIENT_ID", "")
     response = post(account_client, id_token(key))
     assert response.status_code == 503
-    assert response.json()["detail"] == "Google sign-in is not set up"
+    assert response.json()["detail"] == "Google sign-in isn't set up."
+
+
+def test_without_a_client_id_google_is_never_asked_and_nobody_is_made(
+    account_client, db_session, key, monkeypatch
+):
+    """GOOGLE_CLIENT_ID is optional, so a shop without it must answer cleanly."""
+
+    class NeverAsked(LocalJWKClient):
+        def fetch_data(self):
+            raise AssertionError("Google's keys were fetched with no client ID set")
+
+    monkeypatch.setattr(settings, "GOOGLE_CLIENT_ID", "")
+    monkeypatch.setattr(google, "_jwks_client", NeverAsked({}))
+    for credential in (id_token(key), "not-a-token"):
+        response = post(account_client, credential, accept_terms=True)
+        assert response.status_code == 503
+        assert response.json()["detail"] == "Google sign-in isn't set up."
+    assert count(db_session, User) == 0
 
 
 def test_google_out_of_reach_is_a_503(account_client, key, monkeypatch):
@@ -207,14 +223,7 @@ def preflight(client):
     )
 
 
-def test_cors_allows_credentials_with_accounts_on(account_client):
+def test_cors_allows_credentials(account_client):
     response = preflight(account_client)
     assert response.headers["access-control-allow-credentials"] == "true"
     assert response.headers["access-control-allow-origin"] == "https://www.stomatalworld.app"
-
-
-def test_cors_asks_for_no_credentials_with_accounts_off(monkeypatch):
-    monkeypatch.setattr(settings, "ACCOUNTS_ENABLED", False)
-    with TestClient(create_app()) as client:
-        response = client.get("/health", headers={"Origin": "https://www.stomatalworld.app"})
-    assert "access-control-allow-credentials" not in response.headers

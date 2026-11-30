@@ -62,22 +62,20 @@ def client(db_session):
 @pytest.fixture
 def account_client(db_session, monkeypatch):
     """
-    A client for an app built with customer accounts switched on.
+    A client for the customer side: the same app as `client`, with the free
+    console senders and an OTP key pinned so the developer's .env does not
+    change what is sent or how codes are hashed.
 
-    Built fresh rather than reusing `app`, whose routes were fixed at import by
-    whatever the developer's .env said; CI has no .env, so accounts are off there.
+    Its own TestClient, so its cookies (the refresh session) are its own.
     """
-    from app.main import create_app
-
-    monkeypatch.setattr(settings, "ACCOUNTS_ENABLED", True)
     monkeypatch.setattr(settings, "OTP_HASH_KEY", "test-otp-hash-key-" + "x" * 32)
     monkeypatch.setattr(settings, "EMAIL_PROVIDER", "console")
     monkeypatch.setattr(settings, "PHONE_OTP_PROVIDER", "console")
-    accounts_app = create_app()
-    accounts_app.dependency_overrides[get_db] = lambda: db_session
+    app.dependency_overrides[get_db] = lambda: db_session
 
-    with TestClient(accounts_app) as test_client:
+    with TestClient(app) as test_client:
         yield test_client
+    app.dependency_overrides.clear()
 
 
 @pytest.fixture
