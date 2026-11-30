@@ -493,3 +493,19 @@ test('the pages named here are the pages the shop actually has', async () => {
     assert.ok(reserved.includes(`"${slug}"`), `${slug} is not a reserved slug`)
   }
 })
+
+test('the account pages are always the app, never a plant card, crawlers included', () => {
+  const { rewrites } = JSON.parse(require('node:fs').readFileSync(`${__dirname}/../vercel.json`, 'utf8'))
+  const plant = rewrites.findIndex((rule) => rule.source.startsWith('/:slug'))
+  const top = rewrites.findIndex((rule) => rule.source === '/:area(login|account)')
+  const below = rewrites.findIndex((rule) => rule.source === '/account/:path*')
+
+  // Without these, a crawler asking for /account would be sent to the plant
+  // preview function and answered as a missing plant.
+  for (const index of [top, below]) {
+    assert.ok(index >= 0)
+    assert.equal(rewrites[index].destination, '/index.html')
+    assert.ok(!rewrites[index].has, 'for everyone, not only crawlers')
+    assert.ok(index < plant, 'before the plant rule, which would otherwise win')
+  }
+})

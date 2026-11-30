@@ -66,6 +66,13 @@ def create_app() -> FastAPI:
         # The only two the site ever sets. A photo upload sends multipart, whose
         # content type the browser counts as simple and does not ask about.
         allow_headers=["Authorization", "Content-Type"],
+        # Headers the account pages read from an answer: how long to wait after
+        # too many codes, and the file name of a data download. A browser hides
+        # every other header of a cross-site answer unless it is listed here.
+        # Accounts only, so with them off the live shop's answers are unchanged.
+        expose_headers=(
+            ["Retry-After", "Content-Disposition"] if settings.ACCOUNTS_ENABLED else []
+        ),
     )
 
     app.include_router(build_api_router(settings), prefix=settings.API_V1_PREFIX)

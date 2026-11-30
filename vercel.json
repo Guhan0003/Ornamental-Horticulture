@@ -80,7 +80,7 @@
       "source": "/:page(about|support|privacy|returns|shipping|terms)",
       "destination": "/index.html"
     },
-    { "source": "/:page(login|account)", "destination": "/index.html" },
+    { "source": "/:area(login|account)", "destination": "/index.html" },
     { "source": "/account/:path*", "destination": "/index.html" },
     {
       "source": "/:slug([a-z0-9-]+)",

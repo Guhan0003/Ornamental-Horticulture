@@ -261,9 +261,11 @@ The five customer addresses are in `RESERVED_SLUGS`, and every endpoint is teste
 Real senders are built: Resend for email, WhatsApp Cloud API and MSG91 for phone codes. Amazon SES is not, because it needs boto3.
 
 **M2 — Accounts (frontend)**
-- [ ] Sign-in sheet: Continue with Google, or email / phone with a code
-- [ ] `/account`: name, email, phone (with verify), addresses (door no., building, street, landmark, city, state, pincode)
-- [ ] CSP changes in `vercel.json` for Google; code-split behind `VITE_ACCOUNTS_ENABLED`
+- [x] Sign-in sheet: Continue with Google, or email / phone with a code
+- [x] `/account`: name, email, phone (with verify), addresses (door no., building, street, landmark, city, state, pincode)
+- [x] CSP changes in `vercel.json` for Google; code-split behind `VITE_ACCOUNTS_ENABLED`
+
+*Notes:* built on the shared client in `frontend/src/account/` (token in memory, one renewal shared across callers and tabs, no request for visitors who never signed in). Not yet run against the real backend or with a real Google client ID; follow-ups: let `/auth/otp/send` say the code length (the screens assume 6), and give one-off notices one shared home instead of `account/pages/parts/notice.js`.
 
 **M3 — Cart**
 - [x] `plant_variants` with one default per plant, backfilled (if D1 is yes)
@@ -302,6 +304,14 @@ do.** Not yet run on Postgres: the partial unique index and the backfill should 
 **M8 — Chat** — conversations and messages in the site, replacing WhatsApp support
 
 **V1.1 — Climate fit** — §7.1
+
+## Launch checklist (grows as modules land)
+
+Before this branch's code reaches the live shop:
+
+1. **Run the migrations first.** `ENV_FILE=.env.production alembic upgrade head` (0008, 0009) *before* the deploy: from 0009 on, every plant save in the dashboard also writes the plant's default size, so new code against the old database would fail on the first save.
+2. Keep `ACCOUNTS_ENABLED` / `VITE_ACCOUNTS_ENABLED` off for the first deploy; switch on only after the providers, Google client ID and `api.stomatalworld.app` (D6) are set.
+3. The CSP in `vercel.json` now allows Google's sign-in script on every page; it only loads when someone opens sign-in.
 
 ## 9. Decisions needed before M1 starts
 

@@ -54,3 +54,20 @@ def test_a_blocked_customer_is_refused_at_once(db_session, make_customer):
     db_session.commit()
     with pytest.raises(HTTPException):
         get_current_customer(db_session, creds)
+
+
+def test_the_account_pages_can_read_retry_after_and_the_download_name(account_client):
+    response = account_client.post(
+        "/api/v1/account/auth/otp/send",
+        json={"channel": "email", "destination": "asha@example.com"},
+        headers={"Origin": "http://localhost:5173"},
+    )
+    exposed = response.headers.get("access-control-expose-headers", "").lower()
+    assert "retry-after" in exposed and "content-disposition" in exposed
+
+
+def test_with_accounts_off_no_headers_are_exposed(monkeypatch):
+    monkeypatch.setattr(settings, "ACCOUNTS_ENABLED", False)
+    with TestClient(create_app()) as client:
+        response = client.get("/health", headers={"Origin": "http://localhost:5173"})
+    assert "access-control-expose-headers" not in response.headers
