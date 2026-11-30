@@ -200,6 +200,48 @@ the provider's answer are never in either.
 New customer pages have their addresses reserved already: no plant can take `account`,
 `login`, `cart`, `checkout` or `orders`.
 
+## Cart and variants
+
+Module M3 of [ACCOUNTS_AND_ORDERS.md](../ACCOUNTS_AND_ORDERS.md), backend only: the cart
+and wishlist screens are still to be built.
+
+**Sizes** (`plant_variants`, `app/services/variants.py`). Every plant has exactly one
+*default* size, held to one by a partial unique index. The default mirrors the plant's
+own price columns both ways, inside the same transaction: saving a plant copies its price,
+original price, currency, note and availability onto the default; saving a list of sizes
+copies the default's back onto the plant. The plant page, the plant list and the baked
+catalogue still read only the plant's columns, so their answers are unchanged, with
+accounts on or off. `stock_quantity` is null when the shop doesn't count a size, and a
+counted size with none left is sold out.
+
+**The cart** (`carts`, `cart_items`, `app/services/cart.py`) keeps My list's rules
+(`frontend/src/lib/list.js`): at most 15 plants, 1–9 of each. No price is stored; every
+answer reads today's price and stock and lists what is wrong with each line
+(`sold_out`, `price_on_request`, `limited_stock`). Sold-out and unpriced lines stay in
+the cart but not in the subtotal, and `checkout_ready` is true only with at least one line
+and no problems. A plant deleted from the shop, or a size it stops selling, leaves every
+cart and wishlist it was in (ON DELETE CASCADE): nothing is kept, so there is nothing to
+report.
+
+**The merge at sign-in** adds the phone's list to the server cart, capped at the limits.
+It *adds*, so calling it twice doubles the quantities: the frontend must clear its own
+list as soon as a merge succeeds. What could not be added comes back in `skipped`.
+
+**The routes**, registered only with `ACCOUNTS_ENABLED`. All of `account/…` answers with
+`Cache-Control: private, no-store`, refusals included.
+
+| | |
+|---|---|
+| `GET /plants/{slug}/variants` | a plant's sizes, in order (public, kept at the CDN like the plant) |
+| `PUT /plants/{slug}/variants` | replace them in one go (admin); keep a size by sending its `id` |
+| `GET /account/cart` | the cart, its subtotal, count and problems |
+| `PUT /account/cart/items/{variant_id}` | `{quantity}`: set it, 0 removes; a sold-out size is a `409` |
+| `DELETE /account/cart/items/{variant_id}`, `DELETE /account/cart` | take one out, or empty it |
+| `POST /account/cart/merge` | `{items: [{slug, variant_id?, quantity}]}`, at most 30 |
+| `GET /account/wishlist`, `PUT`/`DELETE /account/wishlist/{slug}` | saved plants, newest first; both writes idempotent, at most 100 |
+
+Deleting an account empties its cart and wishlist.
+
 ## Photos clean up after themselves
 
 Every upload is a new object in storage, so replacing a plant's photo or
@@ -261,6 +303,12 @@ take a backup first on any database that has real customers.
 `tests/test_customer_migration.py` checks the migrated schema against the models with
 autogenerate's own comparison, so a model changed without a migration fails the suite.
 
+Migration `0009` adds `plant_variants`, `carts`, `cart_items` and `wishlist_items` (see
+[Cart and variants](#cart-and-variants)) **and fills one table**: every existing plant gets
+its default size, priced as the plant is, in one `INSERT … SELECT`. Run it before
+deploying the code: from then on, saving a plant writes its default size too. Downgrading
+drops the four tables, carts and all; the plants keep their prices.
+
 ## Tests
 
 ```bash
@@ -281,6 +329,9 @@ app/
 ├── db/                   declarative base, engine, get_db
 ├── models/
 │   ├── plant.py          Plant and RetiredSlug
+│   ├── plant_variant.py  the sizes a plant is sold in, one of them its default
+│   ├── cart.py           carts, their lines, and wishlists
+│   ├── customer.py       customers and everything that hangs off them
 │   ├── plant_view.py     scans per plant per day
 │   ├── plant_tap.py      order-button presses per plant per day
 │   ├── site_setting.py   one row per editable contact detail
@@ -291,6 +342,8 @@ app/
 │   └── endpoints/
 │       ├── auth.py       login, me
 │       ├── plants.py     public reads, the scan and tap beacons, admin add/edit/delete
+│       ├── plant_variants.py  a plant's sizes: read them, and set them (accounts on only)
+│       ├── account/      the customer routes: sign-in, profile, addresses, cart, wishlist
 │       ├── settings.py   read the contact details, and save them
 │       ├── views.py      the dashboard's scan and tap counts
 │       └── media.py      photo upload
@@ -299,6 +352,9 @@ app/
     ├── login_guard.py    failed-login lockout
     ├── photos.py         delete a photo nothing points at any more
     ├── related.py        the three plants most like this one
+    ├── variants.py       a plant's sizes, and its default kept in step with it
+    ├── cart.py           the cart's rules, totals and the merge at sign-in
+    ├── wishlist.py       plants saved for later
     ├── site_settings.py  read and write the contact details
     ├── views.py          count a scan, and add them up
     ├── taps.py           the same for order-button presses

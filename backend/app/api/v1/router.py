@@ -1,6 +1,14 @@
 from fastapi import APIRouter
 
-from app.api.v1.endpoints import account, auth, media, plants, settings, views
+from app.api.v1.endpoints import (
+    account,
+    auth,
+    media,
+    plant_variants,
+    plants,
+    settings,
+    views,
+)
 from app.core.config import Settings
 from app.core.config import settings as app_settings
 
@@ -28,6 +36,10 @@ def build_api_router(config: Settings = app_settings) -> APIRouter:
     # gate the API, not just the button (COMMERCE.md §4).
     if config.ACCOUNTS_ENABLED:
         api_router.include_router(account.router, prefix="/account")
+        # A plant's sizes: read by the cart, set from the dashboard.
+        api_router.include_router(
+            plant_variants.router, prefix="/plants", tags=["plants: sizes"]
+        )
 
     return api_router
 

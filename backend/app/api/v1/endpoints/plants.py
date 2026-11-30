@@ -10,7 +10,7 @@ from app.schemas.plant import (
     PlantUpdate,
     price_problem,
 )
-from app.services import rebuild, taps, views
+from app.services import rebuild, taps, variants, views
 from app.services.photos import discard_unused, photo_urls
 from app.services.related import find_related
 from app.services.views import looks_like_a_person
@@ -147,6 +147,8 @@ def create_plant(
 
     plant = Plant(**payload.model_dump())
     db.add(plant)
+    # Its one size, priced as the plant is, in the same transaction.
+    variants.sync_default_from_plant(db, plant)
     db.commit()
     db.refresh(plant)
 
@@ -178,6 +180,8 @@ def update_plant(
 
     for field, value in changes.items():
         setattr(plant, field, value)
+    # The default size follows the plant's price, in the same transaction.
+    variants.sync_default_from_plant(db, plant)
 
     db.commit()
     db.refresh(plant)

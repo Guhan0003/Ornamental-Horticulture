@@ -1,6 +1,6 @@
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -21,6 +21,12 @@ def admin_credentials(monkeypatch):
     monkeypatch.setattr(settings, "ADMIN_PASSWORD_HASH", "")
 
 
+def _foreign_keys_on(dbapi_connection, _record):
+    # SQLite honours foreign keys, and so ON DELETE CASCADE, only when asked, per
+    # connection. Postgres always does, so the tests should too.
+    dbapi_connection.execute("PRAGMA foreign_keys=ON")
+
+
 @pytest.fixture
 def db_session():
     """A fresh in-memory database per test, so tests cannot leak into each other."""
@@ -29,6 +35,7 @@ def db_session():
         connect_args={"check_same_thread": False},
         poolclass=StaticPool,
     )
+    event.listen(engine, "connect", _foreign_keys_on)
     Base.metadata.create_all(bind=engine)
     TestingSession = sessionmaker(bind=engine, autocommit=False, autoflush=False)
 

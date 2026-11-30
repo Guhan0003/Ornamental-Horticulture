@@ -266,9 +266,21 @@ Real senders are built: Resend for email, WhatsApp Cloud API and MSG91 for phone
 - [ ] CSP changes in `vercel.json` for Google; code-split behind `VITE_ACCOUNTS_ENABLED`
 
 **M3 — Cart**
-- [ ] `plant_variants` with one default per plant, backfilled (if D1 is yes)
-- [ ] Turn My list into the cart; server cart, merge at sign-in, live price and stock check
-- [ ] `/cart` page; keep "Send on WhatsApp" working for guests
+- [x] `plant_variants` with one default per plant, backfilled (if D1 is yes)
+- [x] Server cart, merge at sign-in, live price and stock check (backend)
+- [x] Wishlist (backend); admin API for a plant's sizes
+- [ ] Turn My list into the cart on the phone; the merge call at sign-in
+- [ ] `/cart` page and the wishlist screen; keep "Send on WhatsApp" working for guests
+- [ ] Sizes on the dashboard's plant form
+
+*Notes:* migration `0009` adds `plant_variants`, `carts`, `cart_items` and
+`wishlist_items`, and gives every plant its default size from its own prices. The
+default stays in step with the plant both ways (`app/services/variants.py`), so the plant
+page and the baked catalogue are unchanged. A deleted plant or size leaves every cart and
+wishlist (ON DELETE CASCADE) rather than lingering as "removed". The merge *adds*, so the
+phone must clear its list after a successful merge. Variant prices follow the plant's
+rule: at least ₹0.01, never 0 (no price is null). **The cart and wishlist UI is still to
+do.** Not yet run on Postgres: the partial unique index and the backfill should be.
 
 **M4 — Orders without payment**
 - [ ] `orders`, `order_items`, `order_events`, status table with tests

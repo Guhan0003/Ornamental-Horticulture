@@ -1,3 +1,4 @@
+from app.models.cart import Cart, CartItem, WishlistItem
 from app.models.customer import (
     Address,
     OtpChallenge,
@@ -9,15 +10,19 @@ from app.models.customer import (
 from app.models.login_attempt import LoginAttempt
 from app.models.plant import Plant, RetiredSlug
 from app.models.plant_tap import PlantTap
+from app.models.plant_variant import PlantVariant
 from app.models.plant_view import PlantView
 from app.models.site_setting import SiteSetting
 
 __all__ = [
     "Address",
+    "Cart",
+    "CartItem",
     "LoginAttempt",
     "OtpChallenge",
     "Plant",
     "PlantTap",
+    "PlantVariant",
     "PlantView",
     "RetiredSlug",
     "SiteSetting",
@@ -25,4 +30,5 @@ __all__ = [
     "UserConsent",
     "UserIdentity",
     "UserSession",
+    "WishlistItem",
 ]

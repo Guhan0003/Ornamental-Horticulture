@@ -59,7 +59,10 @@ def create_app() -> FastAPI:
         # signs in with a bearer token it keeps itself and sends no cookie.
         # With accounts off this stays False, so the live shop is unchanged.
         allow_credentials=settings.ACCOUNTS_ENABLED,
-        allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+        # PUT only with accounts on: the cart and a plant's sizes are set with it,
+        # and nothing else is. Off, the answer is exactly what it always was.
+        allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"]
+        + (["PUT"] if settings.ACCOUNTS_ENABLED else []),
         # The only two the site ever sets. A photo upload sends multipart, whose
         # content type the browser counts as simple and does not ask about.
         allow_headers=["Authorization", "Content-Type"],

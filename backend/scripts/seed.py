@@ -22,6 +22,7 @@ from app.models.plant import Plant, RetiredSlug  # noqa: E402
 from app.schemas.plant import PlantCreate  # noqa: E402
 from app.services.images import optimize  # noqa: E402
 from app.services.storage import get_storage  # noqa: E402
+from app.services.variants import sync_default_from_plant  # noqa: E402
 
 SEED_DIR = ROOT / "seed"
 
@@ -45,7 +46,10 @@ def main() -> int:
 
             # Same validation as the admin dashboard.
             plant = PlantCreate.model_validate(raw)
-            db.add(Plant(**plant.model_dump()))
+            created = Plant(**plant.model_dump())
+            db.add(created)
+            # Its one size, as the admin dashboard would make it.
+            sync_default_from_plant(db, created)
             db.commit()
             print(f"added  {slug} -> {url}")
     finally:

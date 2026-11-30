@@ -4,7 +4,8 @@ Deleting a customer's account, as India's DPDP Act 2023 lets them ask.
 The users row stays, because orders will point at it and the shop's books have
 to keep adding up. Everything that says who the person was goes: name, email,
 phone, photo, the Google link, every saved address's door and phone number, and
-every code ever sent to them. Every signed-in device is signed out.
+every code ever sent to them, and their cart and saved plants. Every signed-in
+device is signed out.
 
 Two things are kept on purpose. Consent records, because they are the shop's
 legal proof of what was agreed to and when. And each address's city, state and
@@ -18,6 +19,7 @@ from sqlalchemy import delete, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.models.customer import Address, OtpChallenge, User, UserIdentity, UserSession
+from app.services import cart, wishlist
 
 
 def _now() -> datetime:
@@ -57,6 +59,10 @@ def delete_account(db: Session, user: User) -> None:
         address.is_default = False
         if address.deleted_at is None:
             address.deleted_at = now
+
+    # What they were about to buy and what they saved: nothing needs it now.
+    cart.delete_for(db, user)
+    wishlist.delete_for(db, user)
 
     user.status = "deleted"
     user.name = ""
