@@ -43,7 +43,7 @@ export default function SignInFlow({ titleId, headingLevel = 2, reason = '', mod
     case CODE:
       return <CodeStep {...shared} />
     case SIGNUP:
-      return <SignUpStep {...shared} />
+      return <SignUpStep {...shared} googleClientId={GOOGLE_CLIENT_ID} />
     case SIGNUP_CODES:
       return <SignUpCodesStep {...shared} />
     case FORGOT:

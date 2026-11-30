@@ -426,3 +426,48 @@ def test_the_email_and_phone_are_free_again(account_client, make_customer):
     # The unique columns no longer hold them, so the same person can come back.
     again, again_headers = make_customer(email="asha@example.com", phone_e164="+919876543210")
     assert account_client.get(ME, headers=again_headers).json()["missing"] == ["address"]
+
+
+# ------------------------------------------------------------------ ordering
+
+
+def test_an_order_needs_a_verified_mobile_first(make_customer, db_session):
+    """The rule checkout will call: the checklist's own gaps, a proved mobile first."""
+    import pytest
+    from fastapi import HTTPException
+
+    from app.services.accounts import profile
+
+    user, _ = make_customer(email="asha@example.com", phone_e164="+919876543210", phone_verified_at=None)
+    with pytest.raises(HTTPException) as refused:
+        profile.ensure_can_order(db_session, user)
+    assert refused.value.status_code == 409
+    assert refused.value.detail["code"] == "phone_required"
+    assert refused.value.detail["message"] == "Add and verify your mobile number to place an order."
+    assert refused.value.detail["missing"] == profile.missing(db_session, user) == ["phone", "address"]
+
+    # A proved mobile, but still no address: refused, by what the checklist still lists.
+    user.phone_verified_at = _now()
+    db_session.commit()
+    with pytest.raises(HTTPException) as refused:
+        profile.ensure_can_order(db_session, user)
+    assert refused.value.status_code == 409
+    assert refused.value.detail["code"] == "not_ready_to_order"
+    assert refused.value.detail["missing"] == ["address"]
+
+    db_session.add(Address(user_id=user.id, **{**ADDRESS, "recipient_phone": "+919876543210"}))
+    db_session.commit()
+    assert profile.missing(db_session, user) == []
+    profile.ensure_can_order(db_session, user)
+
+
+def test_a_customer_who_signed_up_by_email_is_asked_for_the_mobile(make_customer, db_session):
+    import pytest
+    from fastapi import HTTPException
+
+    from app.services.accounts import profile
+
+    user, _ = make_customer(email="asha@example.com")
+    with pytest.raises(HTTPException) as refused:
+        profile.ensure_can_order(db_session, user)
+    assert refused.value.detail["code"] == "phone_required"

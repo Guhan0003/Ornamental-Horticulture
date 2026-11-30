@@ -1,4 +1,4 @@
-"""Signing up with a proved email and phone, signing in with a password, and resetting it."""
+"""Signing up with a proved email or mobile, signing in with a password, and resetting it."""
 
 from datetime import datetime, timedelta, timezone
 
@@ -42,20 +42,26 @@ def send(client, destination, channel="email", purpose="sign_in"):
     )
 
 
-def send_sign_up_codes(client, outbox, email=EMAIL, phone=PHONE) -> tuple[str, str]:
-    assert send(client, email, "email", "sign_up").status_code == 202
-    assert send(client, phone, "phone", "sign_up").status_code == 202
-    return outbox.codes[email], outbox.codes[phone]
+# Each way to sign up: the channel, what the customer types, and how it is stored.
+CHANNELS = {
+    "email": ("Asha@Example.com", EMAIL),
+    "phone": ("98765 43210", PHONE),
+}
 
 
-def sign_up(client, email_code, phone_code, **overrides):
+def send_sign_up_code(client, outbox, channel="email") -> str:
+    typed, stored = CHANNELS[channel]
+    assert send(client, typed, channel, "sign_up").status_code == 202
+    return outbox.codes[stored]
+
+
+def sign_up(client, code, channel="email", **overrides):
     body = {
         "name": " Asha Raman ",
-        "email": EMAIL,
-        "phone": "98765 43210",
+        "channel": channel,
+        "destination": CHANNELS[channel][0],
         "password": PASSWORD,
-        "email_code": email_code,
-        "phone_code": phone_code,
+        "code": code,
         "accept_terms": True,
         **overrides,
     }
@@ -94,13 +100,12 @@ def count(db_session, model) -> int:
 
 
 @pytest.mark.parametrize(
-    ("channel", "destination", "what"),
-    [("email", "Asha@Example.com", "email"), ("phone", "98765 43210", "mobile number")],
+    ("channel", "what"), [("email", "email"), ("phone", "mobile number")]
 )
 def test_a_sign_up_code_for_a_taken_contact_is_refused(
-    asha, account_client, outbox, db_session, channel, destination, what
+    asha, account_client, outbox, db_session, channel, what
 ):
-    response = send(account_client, destination, channel, "sign_up")
+    response = send(account_client, CHANNELS[channel][0], channel, "sign_up")
 
     assert response.status_code == 409
     assert response.json()["detail"] == {
@@ -111,13 +116,18 @@ def test_a_sign_up_code_for_a_taken_contact_is_refused(
     assert count(db_session, OtpChallenge) == 0
 
 
-def test_a_sign_up_code_goes_to_a_free_contact(account_client, outbox, db_session):
-    response = send(account_client, EMAIL, "email", "sign_up")
+@pytest.mark.parametrize("channel", ["email", "phone"])
+def test_a_sign_up_code_goes_to_a_free_contact(account_client, outbox, db_session, channel):
+    response = send(account_client, CHANNELS[channel][0], channel, "sign_up")
 
     assert response.status_code == 202
-    assert EMAIL in outbox.codes
-    assert challenges(db_session, EMAIL)[0].purpose == "sign_up"
-    # Signing up proves the email, so the email reads as a confirmation.
+    stored = CHANNELS[channel][1]
+    assert stored in outbox.codes
+    assert challenges(db_session, stored)[0].purpose == "sign_up"
+
+
+def test_a_sign_up_email_reads_as_a_confirmation(account_client, outbox):
+    send(account_client, EMAIL, "email", "sign_up")
     assert "confirmation code" in outbox.emails[0][1]
 
 
@@ -128,157 +138,162 @@ def test_a_deleted_account_lets_go_of_its_contacts(account_client, outbox, make_
     )
     assert deleted.status_code == 204
 
-    email_code, phone_code = send_sign_up_codes(account_client, outbox)
-    assert sign_up(account_client, email_code, phone_code).status_code == 200
+    assert sign_up(account_client, send_sign_up_code(account_client, outbox)).status_code == 200
 
 
 # ---------------------------------------------------------------- signing up
 
 
-def test_a_new_customer_signs_up(account_client, outbox, db_session):
-    email_code, phone_code = send_sign_up_codes(account_client, outbox)
-    response = sign_up(account_client, email_code, phone_code)
+@pytest.mark.parametrize("channel", ["email", "phone"])
+def test_a_new_customer_signs_up_with_one_contact(account_client, outbox, db_session, channel):
+    response = sign_up(account_client, send_sign_up_code(account_client, outbox, channel), channel)
 
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["token_type"] == "bearer"
     assert body["user"]["is_new"] is True
     assert body["user"]["name"] == "Asha Raman"
-    assert body["user"]["email"] == EMAIL and body["user"]["phone"] == PHONE
+    if channel == "email":
+        assert body["user"]["email"] == EMAIL and body["user"]["phone"] is None
+    else:
+        assert body["user"]["phone"] == PHONE and body["user"]["email"] is None
     assert "sw_refresh" in response.cookies
 
     user = db_session.scalar(select(User))
-    assert user.email_verified_at is not None and user.phone_verified_at is not None
+    if channel == "email":
+        assert user.email_verified_at is not None
+        assert user.phone_e164 is None and user.phone_verified_at is None
+    else:
+        assert user.phone_verified_at is not None
+        assert user.email is None and user.email_verified_at is None
     assert user.last_login_at is not None
     assert user.password_hash and PASSWORD not in user.password_hash
     assert verify_password(PASSWORD, user.password_hash)
     assert {c.document for c in db_session.scalars(select(UserConsent))} == {"terms", "privacy"}
     assert count(db_session, UserSession) == 1
-    assert all(row.consumed_at for row in challenges(db_session, EMAIL))
-    assert all(row.consumed_at for row in challenges(db_session, PHONE))
+    assert all(row.consumed_at for row in challenges(db_session, CHANNELS[channel][1]))
 
-    # And the password works from now on.
-    assert login(account_client).status_code == 200
+    # And the password works from now on, with the contact signed up with.
+    assert login(account_client, CHANNELS[channel][1]).status_code == 200
 
 
-def test_signing_up_needs_the_terms_and_keeps_both_codes(account_client, outbox, db_session):
-    email_code, phone_code = send_sign_up_codes(account_client, outbox)
+def test_another_contact_sent_along_is_ignored_and_never_stored(account_client, outbox, db_session):
+    code = send_sign_up_code(account_client, outbox)
+    response = sign_up(account_client, code, phone="98765 43210", phone_code="123456", email_code=code)
 
-    refused = sign_up(account_client, email_code, phone_code, accept_terms=False)
+    assert response.status_code == 200, response.text
+    user = db_session.scalar(select(User))
+    assert user.phone_e164 is None and user.phone_verified_at is None
+
+
+@pytest.mark.parametrize("channel", ["email", "phone"])
+def test_signing_up_needs_the_terms_and_keeps_the_code(account_client, outbox, db_session, channel):
+    code = send_sign_up_code(account_client, outbox, channel)
+
+    refused = sign_up(account_client, code, channel, accept_terms=False)
     assert refused.status_code == 400
     assert refused.json()["detail"]["code"] == "terms_required"
     assert count(db_session, User) == 0
-    assert untouched(db_session, EMAIL, PHONE)
+    assert untouched(db_session, CHANNELS[channel][1])
 
-    assert sign_up(account_client, email_code, phone_code).status_code == 200
+    assert sign_up(account_client, code, channel).status_code == 200
 
 
-def test_a_wrong_email_code_names_the_email_box(account_client, outbox, db_session):
-    email_code, phone_code = send_sign_up_codes(account_client, outbox)
-    response = sign_up(account_client, wrong(email_code), phone_code)
+@pytest.mark.parametrize("channel", ["email", "phone"])
+def test_a_wrong_code_is_not_used_up_and_says_so(account_client, outbox, db_session, channel):
+    code = send_sign_up_code(account_client, outbox, channel)
+    response = sign_up(account_client, wrong(code), channel)
 
     assert response.status_code == 400
-    assert response.json()["detail"] == {"code": "wrong_email_code", "message": otp.WRONG_CODE}
+    assert response.json()["detail"] == {"code": "wrong_code", "message": otp.WRONG_CODE}
     assert count(db_session, User) == 0
-    assert challenges(db_session, EMAIL)[0].consumed_at is None
-    assert untouched(db_session, PHONE)
+    assert challenges(db_session, CHANNELS[channel][1])[0].consumed_at is None
+
+    # The right code still works afterwards.
+    assert sign_up(account_client, code, channel).status_code == 200
 
 
-def test_a_wrong_phone_code_names_the_phone_box(account_client, outbox, db_session):
-    email_code, phone_code = send_sign_up_codes(account_client, outbox)
-    response = sign_up(account_client, email_code, wrong(phone_code))
-
+def test_a_code_to_the_other_contact_does_not_count(account_client, outbox, db_session):
+    """A code sent to the mobile cannot sign up the email, and the other way round."""
+    phone_code = send_sign_up_code(account_client, outbox, "phone")
+    response = sign_up(account_client, phone_code, "email")
     assert response.status_code == 400
-    assert response.json()["detail"] == {"code": "wrong_phone_code", "message": otp.WRONG_CODE}
+    assert response.json()["detail"]["code"] == "wrong_code"
     assert count(db_session, User) == 0
-    # The right email code was not used up by the failed attempt.
-    assert untouched(db_session, EMAIL)
-    assert challenges(db_session, PHONE)[0].consumed_at is None
-
-    assert sign_up(account_client, email_code, phone_code).status_code == 200
 
 
-def test_the_email_code_cannot_stand_in_for_the_phone_code(account_client, outbox):
-    email_code, phone_code = send_sign_up_codes(account_client, outbox)
-    if email_code == phone_code:
-        pytest.skip("the two random codes happened to match")
-
-    response = sign_up(account_client, email_code, email_code)
-    assert response.status_code == 400
-    assert response.json()["detail"]["code"] == "wrong_phone_code"
-
-
-def test_a_sign_in_code_cannot_sign_up(account_client, outbox, make_customer, db_session):
+@pytest.mark.parametrize("channel", ["email", "phone"])
+def test_a_sign_in_code_cannot_sign_up(account_client, outbox, make_customer, db_session, channel):
     # Someone with an account asks for a sign-in code, then tries it on the sign-up form.
-    make_customer(email=EMAIL)
-    send(account_client, EMAIL, "email", "sign_in")
-    send(account_client, PHONE, "phone", "sign_up")
+    make_customer(**({"email": EMAIL} if channel == "email" else {"phone_e164": PHONE}))
+    send(account_client, CHANNELS[channel][0], channel, "sign_in")
 
-    response = sign_up(account_client, outbox.codes[EMAIL], outbox.codes[PHONE])
+    response = sign_up(account_client, outbox.codes[CHANNELS[channel][1]], channel)
     assert response.status_code == 400
-    assert response.json()["detail"]["code"] == "wrong_email_code"
+    assert response.json()["detail"]["code"] == "wrong_code"
     assert count(db_session, User) == 1
 
 
 @pytest.mark.parametrize(
     "password",
-    ["seven77", "x" * 73, "é" * 37],  # the last is 37 characters but 74 bytes
+    ["seven77", "x" * 73, "\u00e9" * 37],  # the last is 37 characters but 74 bytes
 )
 def test_a_password_outside_the_rule_is_refused(account_client, outbox, db_session, password):
-    email_code, phone_code = send_sign_up_codes(account_client, outbox)
-    response = sign_up(account_client, email_code, phone_code, password=password)
+    code = send_sign_up_code(account_client, outbox)
+    response = sign_up(account_client, code, password=password)
 
     assert response.status_code == 422
     assert response.json()["detail"] == "Use 8 to 72 characters for your password."
     assert count(db_session, User) == 0
-    assert untouched(db_session, EMAIL, PHONE)
+    assert untouched(db_session, EMAIL)
 
 
-@pytest.mark.parametrize("password", ["eight888", "x" * 72, "é" * 36])
+@pytest.mark.parametrize("password", ["eight888", "x" * 72, "\u00e9" * 36])
 def test_a_password_at_the_edges_of_the_rule_is_fine(account_client, outbox, password):
-    email_code, phone_code = send_sign_up_codes(account_client, outbox)
-    assert sign_up(account_client, email_code, phone_code, password=password).status_code == 200
+    code = send_sign_up_code(account_client, outbox, "phone")
+    assert sign_up(account_client, code, "phone", password=password).status_code == 200
     assert login(account_client, PHONE, password).status_code == 200
 
 
 @pytest.mark.parametrize("name", ["", "   ", "a" * 121])
-def test_a_name_is_needed(account_client, outbox, name):
-    email_code, phone_code = send_sign_up_codes(account_client, outbox)
-    response = sign_up(account_client, email_code, phone_code, name=name)
+def test_a_name_is_needed(account_client, outbox, db_session, name):
+    response = sign_up(account_client, send_sign_up_code(account_client, outbox), name=name)
     assert response.status_code == 422
     assert response.json()["detail"] == "Enter your name."
+    assert untouched(db_session, EMAIL)
 
 
 @pytest.mark.parametrize(
-    ("field", "value", "message"),
+    ("channel", "value", "message"),
     [
         ("email", "not-an-email", "Enter a valid email address."),
         ("phone", "12345", "Enter a 10-digit Indian mobile number."),
     ],
 )
-def test_a_bad_contact_gets_a_plain_sentence(account_client, outbox, field, value, message):
-    response = sign_up(account_client, "123456", "123456", **{field: value})
+def test_a_bad_contact_gets_a_plain_sentence(account_client, outbox, channel, value, message):
+    response = sign_up(account_client, "123456", channel, destination=value)
     assert response.status_code == 422
     assert response.json()["detail"] == message
 
 
 @pytest.mark.parametrize(
-    ("taken", "what"), [({"email": EMAIL}, "email"), ({"phone_e164": PHONE}, "mobile number")]
+    ("channel", "taken", "what"),
+    [("email", {"email": EMAIL}, "email"), ("phone", {"phone_e164": PHONE}, "mobile number")],
 )
-def test_a_contact_taken_after_the_codes_were_sent_is_a_conflict(
-    account_client, outbox, make_customer, db_session, taken, what
+def test_a_contact_taken_after_the_code_was_sent_is_a_conflict(
+    account_client, outbox, make_customer, db_session, channel, taken, what
 ):
-    email_code, phone_code = send_sign_up_codes(account_client, outbox)
+    code = send_sign_up_code(account_client, outbox, channel)
     make_customer(**taken)
 
-    response = sign_up(account_client, email_code, phone_code)
+    response = sign_up(account_client, code, channel)
     assert response.status_code == 409
     assert response.json()["detail"] == {
         "code": "account_exists",
         "message": f"There's already an account with this {what}. Sign in instead.",
     }
     assert count(db_session, User) == 1
-    assert untouched(db_session, EMAIL, PHONE)
+    assert untouched(db_session, CHANNELS[channel][1])
 
 
 # ---------------------------------------------------------------- signing in with a password

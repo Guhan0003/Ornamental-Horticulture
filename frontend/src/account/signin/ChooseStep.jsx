@@ -1,7 +1,7 @@
 import { useId, useRef } from 'react'
 import PhoneField from '../ui/PhoneField.jsx'
 import { CODE_LENGTH, errorFor, formatWait, modeAllowed, sendLeft } from './flow.js'
-import { Heading, Message, SwitchLink, describedBy } from './parts.jsx'
+import { ChannelTabs, Heading, Message, SwitchLink, describedBy } from './parts.jsx'
 import { useStepFocus } from './useStepFocus.js'
 
 /**
@@ -12,7 +12,6 @@ export default function ChooseStep({ state, now, actions, titleId, headingLevel,
   const fieldId = useId()
   const errorId = useId()
   const hintId = useId()
-  const radios = useId()
   const fieldRef = useRef(null)
 
   useStepFocus({ focusOnMount, first: fieldRef, error: state.error, fields: { destination: fieldRef } })
@@ -35,24 +34,12 @@ export default function ChooseStep({ state, now, actions, titleId, headingLevel,
       </Heading>
       <p className="signin-lede">We’ll send a one-time code to the email or mobile on your account.</p>
 
-      <fieldset className="signin-segments" disabled={busy}>
-        <legend className="visually-hidden">Send the code to my</legend>
-        {[
-          ['email', 'Email'],
-          ['phone', 'Phone'],
-        ].map(([value, label]) => (
-          <label key={value} className="signin-segment">
-            <input
-              type="radio"
-              name={radios}
-              value={value}
-              checked={state.channel === value}
-              onChange={() => actions.chooseChannel(value)}
-            />
-            <span>{label}</span>
-          </label>
-        ))}
-      </fieldset>
+      <ChannelTabs
+        legend="Send the code to my"
+        channel={state.channel}
+        onChange={actions.chooseChannel}
+        disabled={busy}
+      />
 
       <div className="signin-field">
         <label className="signin-label" htmlFor={fieldId}>

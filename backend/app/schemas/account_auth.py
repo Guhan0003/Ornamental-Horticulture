@@ -52,12 +52,13 @@ class CodeSignIn(CodeConfirm):
 
 
 class SignUp(BaseModel):
+    # One contact, the customer's choice, proved by the sign-up code sent to it.
+    # Anything else sent is ignored, so no unproved contact is ever stored.
     name: str
-    email: str
-    phone: str
+    channel: Channel
+    destination: str = Field(min_length=1, max_length=254)
     password: str
-    email_code: str = Field(min_length=1, max_length=12)
-    phone_code: str = Field(min_length=1, max_length=12)
+    code: str = Field(min_length=1, max_length=12)
     accept_terms: bool = False
 
 

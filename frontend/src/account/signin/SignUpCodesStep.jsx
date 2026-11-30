@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react'
+import { useId, useRef } from 'react'
 import CodeInput from '../ui/CodeInput.jsx'
 import { CODE_LENGTH, describeDestination, errorFor, signupWait } from './flow.js'
 import { Heading, Message, describedBy } from './parts.jsx'
@@ -6,30 +6,22 @@ import { ResendLine } from './ResendLine.jsx'
 import { useStepFocus } from './useStepFocus.js'
 
 /**
- * Making an account, second step: the code sent to the email and the one sent
- * to the mobile, each with its own "Resend". The account is made when both are
- * right; a wrong one empties only its own box.
+ * Making an account, second step: the code sent to the email or mobile chosen.
+ * It goes in by itself with the last digit; a wrong one empties the box, and
+ * the account is made only when it is right.
  */
 export default function SignUpCodesStep({ state, now, actions, titleId, headingLevel }) {
   const leadId = useId()
-  const emailRef = useRef(null)
-  const phoneRef = useRef(null)
+  const codeId = useId()
+  const errorId = useId()
+  const codeRef = useRef(null)
 
-  useStepFocus({
-    focusOnMount: true,
-    first: emailRef,
-    error: state.error,
-    fields: { 'email-code': emailRef, 'phone-code': phoneRef },
-  })
-
-  // The email code done and the mobile one not started: on to it.
-  const emailDone = state.emailCode.length === CODE_LENGTH
-  useEffect(() => {
-    if (emailDone && !state.phoneCode && document.activeElement === emailRef.current) phoneRef.current?.focus()
-  }, [emailDone, state.phoneCode])
+  useStepFocus({ focusOnMount: true, first: codeRef, error: state.error, fields: { 'signup-code': codeRef } })
 
   const busy = Boolean(state.pending)
   const creating = state.pending?.kind === 'signup'
+  const isEmail = state.signupSentTo?.channel !== 'phone'
+  const codeError = errorFor(state, 'signup-code')
 
   const submit = (event) => {
     event.preventDefault()
@@ -39,79 +31,53 @@ export default function SignUpCodesStep({ state, now, actions, titleId, headingL
   return (
     <form className="signin-form" noValidate onSubmit={submit} aria-busy={busy || undefined}>
       <Heading level={headingLevel} id={titleId}>
-        Confirm your email and mobile
+        {isEmail ? 'Confirm your email' : 'Confirm your mobile'}
       </Heading>
       <p className="signin-lede" id={leadId}>
-        Enter the {CODE_LENGTH}-digit codes we sent. The mobile one comes on WhatsApp.{' '}
-        <button type="button" className="signin-link" onClick={actions.change} aria-label="Change your details">
+        We sent a {CODE_LENGTH}-digit code {isEmail ? 'to' : 'on WhatsApp to'}{' '}
+        <strong className="signin-destination">{describeDestination(state.signupSentTo)}</strong>.{' '}
+        <button
+          type="button"
+          className="signin-link"
+          onClick={actions.change}
+          aria-label={isEmail ? 'Change the email address' : 'Change the mobile number'}
+        >
           Change
         </button>
       </p>
 
-      <div className="signin-codes">
-        {[
-          ['email', emailRef, state.emailCode],
-          ['phone', phoneRef, state.phoneCode],
-        ].map(([channel, ref, value]) => (
-          <CodeField
-            key={channel}
-            channel={channel}
-            inputRef={ref}
-            value={value}
-            state={state}
-            now={now}
-            actions={actions}
-            leadId={leadId}
-            busy={busy}
-          />
-        ))}
+      <div className="signin-field">
+        <label className="signin-label" htmlFor={codeId}>
+          {CODE_LENGTH}-digit code
+        </label>
+        <CodeInput
+          ref={codeRef}
+          id={codeId}
+          length={CODE_LENGTH}
+          value={state.signupCode}
+          onChange={actions.setSignupCode}
+          invalid={Boolean(codeError)}
+          readOnly={busy}
+          aria-describedby={describedBy(leadId, errorId)}
+        />
+        <Message id={errorId}>{codeError}</Message>
       </div>
 
       <button type="submit" className="signin-primary" aria-disabled={busy || undefined}>
         {creating ? 'Creating your account…' : 'Create account'}
       </button>
 
-      <Message tone="notice">{state.notice}</Message>
-      <Message>{errorFor(state, null)}</Message>
-    </form>
-  )
-}
-
-function CodeField({ channel, inputRef, value, state, now, actions, leadId, busy }) {
-  const id = useId()
-  const errorId = useId()
-  const isEmail = channel === 'email'
-  const error = errorFor(state, `${channel}-code`)
-  const destination = describeDestination({ channel, destination: state.signupSentTo[channel] ?? '' })
-
-  return (
-    <div className="signin-field signin-code-field">
-      <label className="signin-label" htmlFor={id}>
-        {isEmail ? 'Email code' : 'Mobile code'}
-        <span className="signin-label__sub">
-          sent to <span className="signin-destination">{destination}</span>
-        </span>
-      </label>
-      <CodeInput
-        ref={inputRef}
-        id={id}
-        length={CODE_LENGTH}
-        value={value}
-        onChange={(digits) => actions.setSignupCode(channel, digits)}
-        invalid={Boolean(error)}
-        readOnly={busy}
-        aria-describedby={describedBy(errorId, leadId)}
-      />
-      <Message id={errorId}>{error}</Message>
       <ResendLine
         state={state}
         now={now}
-        onResend={() => actions.resend(channel)}
-        wait={signupWait(state, channel)}
-        resending={state.pending?.kind === 'signup-resend' && state.pending.request.channel === channel}
-        what={isEmail ? 'email code' : 'mobile code'}
-        prompt={isEmail ? 'Not there? Check spam, or' : 'Not there? Check WhatsApp, or'}
+        onResend={() => actions.resend()}
+        isEmail={isEmail}
+        wait={signupWait(state)}
+        resending={state.pending?.kind === 'signup-resend'}
       />
-    </div>
+
+      <Message tone="notice">{state.notice}</Message>
+      <Message>{errorFor(state, null)}</Message>
+    </form>
   )
 }

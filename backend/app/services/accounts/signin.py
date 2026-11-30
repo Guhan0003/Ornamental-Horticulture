@@ -5,7 +5,8 @@ signed in.
 
 Three rules run through all of it. An email or phone is only ever attached to an
 account once someone has proved they hold it, which is why signing up takes a
-code to both. One email or phone is one account: a second way in (Google after a
+code to the one the customer chose (the other can be added later from the
+account page). One email or phone is one account: a second way in (Google after a
 password, say) joins the first account rather than starting another. And only
 signing up makes an account: a code or a password only ever finds one.
 """
@@ -24,8 +25,7 @@ from app.services.accounts.google import GoogleProfile
 
 TERMS_REQUIRED = "terms_required"
 ACCOUNT_EXISTS = "account_exists"
-WRONG_EMAIL_CODE = "wrong_email_code"
-WRONG_PHONE_CODE = "wrong_phone_code"
+WRONG_CODE = "wrong_code"
 
 MAX_NAME_LENGTH = 120
 NAME_REQUIRED = "Enter your name."
@@ -89,50 +89,45 @@ def sign_up(
     db: Session,
     *,
     name: str,
-    email: str,
-    phone: str,
+    channel: str,
+    destination: str,
     password: str,
-    email_code: str,
-    phone_code: str,
+    code: str,
     accept_terms: bool,
     ip: str,
 ) -> User:
     """
-    Make a new account, once both its email and its phone are proved.
+    Make a new account with one proved contact, the email or the mobile, as the
+    customer chose. The other can be added later from the account page; an
+    order needs a proved mobile either way (profile.ensure_can_order).
 
-    Everything a customer can fix by retyping is checked before either code is
-    used, and neither code is used up unless both pass, so a mistake never costs
-    a fresh code.
+    Everything a customer can fix by retyping is checked before the code is
+    used, and it is used up only once the account is made, so a mistake never
+    costs a fresh code.
     """
     name = name.strip()
     if not name or len(name) > MAX_NAME_LENGTH:
         raise _unprocessable(NAME_REQUIRED)
-    email = otp.normalize_destination("email", email)
-    phone = otp.normalize_destination("phone", phone)
+    destination = otp.normalize_destination(channel, destination)
     passwords.check_rule(password)
     _ensure_terms(accept_terms)
 
-    email_challenge = _check_sign_up_code(db, email, email_code, WRONG_EMAIL_CODE)
-    phone_challenge = _check_sign_up_code(db, phone, phone_code, WRONG_PHONE_CODE)
+    challenge = _check_sign_up_code(db, destination, code)
 
-    # Someone may have taken either in the minutes since the codes were sent.
-    for channel, destination in (("email", email), ("phone", phone)):
-        if _holder(db, channel, destination) is not None:
-            raise _account_exists(channel)
+    # Someone may have taken it in the minutes since the code was sent.
+    if _holder(db, channel, destination) is not None:
+        raise _account_exists(channel)
 
     user = User(name=name, password_hash=passwords.new_hash(password))
-    _mark_verified(user, "email", email)
-    _mark_verified(user, "phone", phone)
+    _mark_verified(user, channel, destination)
     try:
         _create(db, user, ip)
     except IntegrityError:
         # Taken in the instant between the check above and this write.
         db.rollback()
-        taken = "email" if _holder(db, "email", email) is not None else "phone"
-        raise _account_exists(taken) from None
+        raise _account_exists(channel) from None
 
-    otp.consume(email_challenge)
-    otp.consume(phone_challenge)
+    otp.consume(challenge)
     return _signed_in(db, user)
 
 
@@ -341,16 +336,14 @@ def _parse_identifier(identifier: str) -> tuple[str, str]:
         raise _unprocessable(BAD_IDENTIFIER) from None
 
 
-def _check_sign_up_code(
-    db: Session, destination: str, code: str, wrong: str
-) -> OtpChallenge:
-    """The sign-up code for this destination, or a 400 naming which box was wrong."""
+def _check_sign_up_code(db: Session, destination: str, code: str) -> OtpChallenge:
+    """The sign-up code for this destination, or a 400 with `wrong_code` for the shop to act on."""
     try:
         return otp.check_code(db, purpose=otp.SIGN_UP, destination=destination, code=code)
     except HTTPException as refused:
         raise HTTPException(
             status_code=refused.status_code,
-            detail={"code": wrong, "message": otp.WRONG_CODE},
+            detail={"code": WRONG_CODE, "message": otp.WRONG_CODE},
         ) from None
 
 

@@ -13,12 +13,13 @@
  *   sign-in   password ──login──────────────────────────────▶ done
  *               └─google──▶ terms (a new Google account agrees first) ──▶ done
  *   code      choose ──send──▶ code ──verify──▶ done
- *   sign-up   signup ──send both codes──▶ signup-codes ──signup──▶ done
+ *   sign-up   signup ──send a code──▶ signup-codes ──signup──▶ done
  *   forgot    forgot ──send──▶ reset ──reset──▶ done
  *
  * "change" steps back within a mode (code → choose, reset → forgot,
  * signup-codes → signup, terms → password). A code never makes an account: only
- * sign-up does, once both the email and the mobile have been proved.
+ * sign-up does, once the email or the mobile the customer chose has been
+ * proved. Google can be used from the sign-in and sign-up forms alike.
  *
  * Which of these are offered is `methods` (methods.js). Without 'password' the
  * flow opens on one Google screen instead (with-google ──google──▶ terms ──▶
@@ -94,8 +95,7 @@ const PURPOSE = {
 
 export const TERMS_REQUIRED = 'terms_required'
 export const ACCOUNT_EXISTS = 'account_exists'
-export const WRONG_EMAIL_CODE = 'wrong_email_code'
-export const WRONG_PHONE_CODE = 'wrong_phone_code'
+export const WRONG_CODE = 'wrong_code'
 
 export const MESSAGES = {
   // The same sentences the server uses, so the customer reads one voice.
@@ -109,8 +109,6 @@ export const MESSAGES = {
   terms: 'Please tick the box to agree to the Terms and the Privacy Policy.',
   unknown: 'Something went wrong. Please try again.',
   resent: 'We sent a new code.',
-  resentEmail: 'We sent a new code to your email.',
-  resentPhone: 'We sent a new code on WhatsApp.',
   alreadySent: 'We already sent a code there a moment ago. Enter it below.',
 }
 
@@ -132,7 +130,7 @@ export function initialState(mode = 'sign-in', methods = ALL_SIGN_IN_METHODS) {
     identifier: '',
     // The password being typed: to sign in, for a new account, or a new one after a reset.
     password: '',
-    // Sign in with a code, and sign up.
+    // Sign in with a code, and sign up: the email or the mobile, as chosen.
     channel: 'email',
     email: '',
     phone: '',
@@ -141,10 +139,11 @@ export function initialState(mode = 'sign-in', methods = ALL_SIGN_IN_METHODS) {
     // Where a sign-in or reset code went: `{channel, destination}`, once one has.
     sentTo: null,
     code: '',
-    // Sign up: where each code went (null until it has), and what was typed for each.
-    signupSentTo: { email: null, phone: null },
-    emailCode: '',
-    phoneCode: '',
+    // Sign up: where its code went, `{channel, destination}` (null until it has), and the code typed.
+    signupSentTo: null,
+    signupCode: '',
+    // The step Google was pressed on, to come back to if it goes no further.
+    googleFrom: null,
     // What the terms step retries: only ever 'google' now.
     via: null,
     // Google's ID token, kept only until the terms are agreed and it is sent again.
@@ -223,10 +222,10 @@ export function checkPassword(password) {
 }
 
 /** The first thing wrong with the sign-up form, as `{field, message}`, or null. */
-export function checkSignUp({ name = '', email = '', phone = '', password = '', agreed = false }) {
+export function checkSignUp({ name = '', channel = 'email', email = '', phone = '', password = '', agreed = false }) {
   if (!name.trim()) return { field: 'name', message: MESSAGES.name }
-  if (checkDestination('email', { email })) return { field: 'email', message: MESSAGES.email }
-  if (checkDestination('phone', { phone })) return { field: 'phone', message: MESSAGES.phone }
+  const contact = checkDestination(channel, { email, phone })
+  if (contact) return { field: channel, message: contact }
   const weak = checkPassword(password)
   if (weak) return { field: 'password', message: weak }
   if (!agreed) return { field: 'terms', message: MESSAGES.terms }
@@ -282,22 +281,23 @@ export function resendLeft(state, now) {
   return secondsLeft(resendWait(state), now)
 }
 
-/** The wait on one of the two sign-up codes, or null. */
-export function signupWait(state, channel) {
-  const destination = state.signupSentTo[channel]
-  return destination ? (state.waits[waitKey(channel, destination, 'sign_up')] ?? null) : null
+/** The wait on "Resend" for the sign-up code, or null. */
+export function signupWait(state) {
+  const sent = state.signupSentTo
+  return sent ? (state.waits[waitKey(sent.channel, sent.destination, 'sign_up')] ?? null) : null
 }
 
-/** Seconds before the sign-up code to `channel` can be sent again. */
-export const signupResendLeft = (state, channel, now) => secondsLeft(signupWait(state, channel), now)
+/** Seconds before the sign-up code can be sent again. */
+export const signupResendLeft = (state, now) => secondsLeft(signupWait(state), now)
 
-/** The sign-up form's two destinations, as the server is sent them. */
-const signupTargets = (state) => ({ email: destinationFor('email', state), phone: destinationFor('phone', state) })
+/** Where a sign-up code goes for what is typed now: the chosen email or mobile. */
+const signupTarget = (state) => ({ channel: state.channel, destination: destinationFor(state.channel, state) })
 
-/** Which sign-up codes still need sending: those not yet sent to what is typed now. */
-function signupNeeds(state) {
-  const targets = signupTargets(state)
-  return ['email', 'phone'].filter((channel) => state.signupSentTo[channel] !== targets[channel])
+/** Whether the code already sent went to what is typed now, so it still stands. */
+function signupCodeStands(state) {
+  const sent = state.signupSentTo
+  const target = signupTarget(state)
+  return Boolean(sent && sent.channel === target.channel && sent.destination === target.destination)
 }
 
 /**
@@ -319,8 +319,9 @@ export function sendLeft(state, now) {
       return !wait || wait.sent ? 0 : secondsLeft(wait, now)
     }
     case SIGNUP: {
-      const targets = signupTargets(state)
-      return Math.max(0, ...signupNeeds(state).map((channel) => waitingFor(state, channel, targets[channel], 'sign_up', now)))
+      if (signupCodeStands(state)) return 0
+      const target = signupTarget(state)
+      return waitingFor(state, target.channel, target.destination, 'sign_up', now)
     }
     case PASSWORD: {
       const parsed = parseIdentifier(state.identifier)
@@ -440,10 +441,9 @@ function carriedIdentifier(state) {
   switch (state.step) {
     case CHOOSE:
     case CODE:
-      return state.channel === 'phone' ? state.phone : state.email
     case SIGNUP:
     case SIGNUP_CODES:
-      return state.email || state.phone
+      return state.channel === 'phone' ? state.phone : state.email
     default:
       return state.identifier
   }
@@ -458,12 +458,9 @@ function prefill(state, text) {
     case FORGOT:
       return { ...state, identifier: text }
     case CHOOSE:
+    case SIGNUP:
       if (kind === 'email') return { ...state, channel: 'email', email: text }
       if (kind === 'phone') return { ...state, channel: 'phone', phone: cleanIndianMobile(text) }
-      return state
-    case SIGNUP:
-      if (kind === 'email') return { ...state, email: text }
-      if (kind === 'phone') return { ...state, phone: cleanIndianMobile(text) }
       return state
     default:
       return state
@@ -503,10 +500,10 @@ function change(state) {
     case RESET:
       return { ...state, ...back, step: FORGOT, sentTo: null, code: '', password: '' }
     case SIGNUP_CODES:
-      // The codes already sent still work if the details stay the same.
+      // The code already sent still works if the details stay the same.
       return { ...state, ...back, step: SIGNUP }
     case TERMS:
-      return { ...state, ...back, step: homeStep(state.methods), via: null, credential: null, agreed: false }
+      return { ...state, ...back, step: googleReturn(state), via: null, credential: null, agreed: false }
     default:
       return state
   }
@@ -551,13 +548,11 @@ function sendCode(state, now) {
   return start(state, 'send', { call: 'send', ...target, purpose })
 }
 
-function resend(state, channel, now) {
+function resend(state, now) {
   if (state.pending) return state
   if (state.step === SIGNUP_CODES) {
-    const which = channel === 'phone' ? 'phone' : 'email'
-    const destination = state.signupSentTo[which]
-    if (!destination || signupResendLeft(state, which, now) > 0) return state
-    return start(state, 'signup-resend', { call: 'send', channel: which, destination, purpose: 'sign_up' })
+    if (!state.signupSentTo || signupResendLeft(state, now) > 0) return state
+    return start(state, 'signup-resend', { call: 'send', ...state.signupSentTo, purpose: 'sign_up' })
   }
   if ((state.step !== CODE && state.step !== RESET) || !state.sentTo) return state
   if (resendLeft(state, now) > 0) return state
@@ -593,17 +588,14 @@ function reset(state) {
 /* sign up */
 
 function submitSignUp(state) {
-  if (state.step !== SIGNUP_CODES || state.pending) return state
-  if (state.emailCode.length !== CODE_LENGTH) return problemAt(state, 'email-code', MESSAGES.code)
-  if (state.phoneCode.length !== CODE_LENGTH) return problemAt(state, 'phone-code', MESSAGES.code)
+  if (state.step !== SIGNUP_CODES || state.pending || !state.signupSentTo) return state
+  if (state.signupCode.length !== CODE_LENGTH) return problemAt(state, 'signup-code', MESSAGES.code)
   return start(state, 'signup', {
     call: 'signup',
     name: state.name.trim(),
-    email: state.signupSentTo.email,
-    phone: state.signupSentTo.phone,
+    ...state.signupSentTo,
     password: state.password,
-    emailCode: state.emailCode,
-    phoneCode: state.phoneCode,
+    code: state.signupCode,
     acceptTerms: state.agreed,
   })
 }
@@ -613,44 +605,37 @@ function createAccount(state, now) {
   const problem = checkSignUp(state)
   if (problem) return problemAt(state, problem.field, problem.message)
 
-  const needs = signupNeeds(state)
-  if (needs.length === 0) {
-    // Back from the codes, or from a refusal that left them usable: both still
-    // stand for these details. With both typed, try again straight away.
+  if (signupCodeStands(state)) {
+    // Back from the code, or from a refusal that left it usable: it still
+    // stands for these details. With it typed, try again straight away.
     const codes = { ...state, step: SIGNUP_CODES, error: null, notice: '' }
-    return codes.emailCode.length === CODE_LENGTH && codes.phoneCode.length === CODE_LENGTH
-      ? submitSignUp(codes)
-      : codes
+    return codes.signupCode.length === CODE_LENGTH ? submitSignUp(codes) : codes
   }
   if (sendLeft(state, now) > 0) return state
-
-  const targets = signupTargets(state)
-  const cleared = Object.fromEntries(needs.map((channel) => [`${channel}Code`, '']))
-  return start(
-    state,
-    'signup-send',
-    { call: 'send-signup', sends: needs.map((channel) => ({ channel, destination: targets[channel] })) },
-    cleared,
-  )
+  return start(state, 'signup-send', { call: 'send', ...signupTarget(state), purpose: 'sign_up' }, { signupCode: '' })
 }
 
-function typeSignupCode(state, channel, value) {
+function typeSignupCode(state, value) {
   if (state.step !== SIGNUP_CODES || state.pending) return state
-  const which = channel === 'phone' ? 'phone' : 'email'
-  const key = `${which}Code`
   const code = digitsOf(value)
-  if (code === state[key]) return state
-  const next = { ...state, [key]: code, error: clearField(state.error, `${which}-code`), notice: '' }
-  // The last digit of the second code sends both.
-  return next.emailCode.length === CODE_LENGTH && next.phoneCode.length === CODE_LENGTH ? submitSignUp(next) : next
+  if (code === state.signupCode) return state
+  const next = { ...state, signupCode: code, error: clearField(state.error, 'signup-code'), notice: '' }
+  // The last digit makes the account: no button to find on a phone keyboard.
+  return code.length === CODE_LENGTH ? submitSignUp(next) : next
 }
 
 /* Google, and its terms */
 
+/** The steps that show the Google button. */
+const GOOGLE_STEPS = new Set([PASSWORD, SIGNUP, WITH_GOOGLE])
+
+/** Where Google comes back to when it goes no further: the step it was pressed on. */
+const googleReturn = (state) => state.googleFrom ?? homeStep(state.methods)
+
 function google(state, credential) {
-  if ((state.step !== PASSWORD && state.step !== WITH_GOOGLE) || state.pending || !credential) return state
+  if (!GOOGLE_STEPS.has(state.step) || state.pending || !credential) return state
   if (!state.methods.includes('google')) return state
-  return start(state, 'google', { call: 'google', credential, acceptTerms: false }, { credential })
+  return start(state, 'google', { call: 'google', credential, acceptTerms: false }, { credential, googleFrom: state.step })
 }
 
 function accept(state) {
@@ -692,11 +677,9 @@ function sent(state, { id, resendAfter, now }) {
   const settled = { ...state, pending: null, waits, error: null }
   switch (job.kind) {
     case 'signup-resend':
-      return {
-        ...settled,
-        [`${channel}Code`]: '',
-        notice: channel === 'phone' ? MESSAGES.resentPhone : MESSAGES.resentEmail,
-      }
+      return { ...settled, signupCode: '', notice: MESSAGES.resent }
+    case 'signup-send':
+      return { ...settled, step: SIGNUP_CODES, signupSentTo: { channel, destination }, signupCode: '', notice: '' }
     case 'resend':
       return { ...settled, code: '', notice: MESSAGES.resent }
     default:
@@ -708,40 +691,6 @@ function sent(state, { id, resendAfter, now }) {
         notice: '',
       }
   }
-}
-
-/**
- * Both sign-up codes asked for: `results` is one `{channel, resendAfter}` or
- * `{channel, error}` per code. Both out goes on to the codes; anything refused
- * stays on the form, with a taken address the refusal shown first. A code that
- * did go out is remembered, so pressing again sends only the other.
- */
-function signupSent(state, { id, results = [], now }) {
-  const job = state.pending
-  if (!job || job.id !== id) return state
-  let waits = state.waits
-  const signupSentTo = { ...state.signupSentTo }
-  const problems = []
-
-  for (const result of results) {
-    const destination = job.request.sends.find((item) => item.channel === result.channel)?.destination
-    if (!destination) continue
-    const key = waitKey(result.channel, destination, 'sign_up')
-    if (!result.error) {
-      waits = recordWait(waits, key, result.resendAfter, now, true)
-      signupSentTo[result.channel] = destination
-      continue
-    }
-    const problem = readProblem(result.error)
-    if (problem.status === 429 && problem.retryAfter) waits = recordWait(waits, key, problem.retryAfter, now, false)
-    if (problem.code === ACCOUNT_EXISTS) problems.unshift(accountExists(problem, result.channel, destination))
-    else if (problem.status === 422) problems.push({ message: problem.message, field: result.channel })
-    else problems.push({ message: problem.message, field: null })
-  }
-
-  const settled = { ...state, pending: null, waits, signupSentTo, notice: '' }
-  if (problems.length) return { ...settled, step: SIGNUP, error: problems[0] }
-  return { ...settled, step: SIGNUP_CODES, error: null }
 }
 
 function signedIn(state, { id, user }) {
@@ -765,7 +714,20 @@ function failed(state, { id, error, now }) {
         return { ...settled, step: TERMS, via: 'google', error: null, notice: '' }
       }
       // Google said no, or its credential is too old to send again: back to the start.
-      return at('google', { step: homeStep(state.methods), via: null, credential: null, agreed: false })
+      return at('google', { step: googleReturn(state), via: null, credential: null, agreed: false })
+
+    case 'signup-send': {
+      // Refused before a code went out: stay on the form, by the box it is about.
+      const { channel, destination, purpose } = job.request
+      if (problem.code === ACCOUNT_EXISTS) return { ...settled, error: accountExists(problem, channel, destination) }
+      if (problem.status === 422) return at(channel)
+      const waits =
+        problem.status === 429 && problem.retryAfter
+          ? recordWait(state.waits, waitKey(channel, destination, purpose), problem.retryAfter, now, false)
+          : state.waits
+      // A 503 too ("Sign-in codes by mobile aren't available yet."): said plainly under the button.
+      return { ...general, waits }
+    }
 
     case 'send':
     case 'resend':
@@ -805,14 +767,12 @@ function failed(state, { id, error, now }) {
     }
 
     case 'signup': {
-      if (problem.code === WRONG_EMAIL_CODE) return at('email-code', { step: SIGNUP_CODES, emailCode: '' })
-      if (problem.code === WRONG_PHONE_CODE) return at('phone-code', { step: SIGNUP_CODES, phoneCode: '' })
-      // Checked before the codes are used, so they still work once the box is ticked.
+      if (problem.code === WRONG_CODE) return at('signup-code', { step: SIGNUP_CODES, signupCode: '' })
+      // Checked before the code is used, so it still works once the box is ticked.
       if (problem.code === TERMS_REQUIRED) return at('terms', { step: SIGNUP, agreed: false })
       if (problem.code === ACCOUNT_EXISTS) {
-        // The server's sentence says which: "...with this mobile number..." or "...with this email...".
-        const channel = /mobile|phone/i.test(problem.message) ? 'phone' : 'email'
-        return { ...settled, step: SIGNUP, error: accountExists(problem, channel, state.signupSentTo[channel]) }
+        const { channel, destination } = job.request
+        return { ...settled, step: SIGNUP, error: accountExists(problem, channel, destination) }
       }
       if (problem.status === 422) return at(fieldForMessage(problem.message), { step: SIGNUP })
       return general
@@ -829,7 +789,7 @@ function failed(state, { id, error, now }) {
  * Events from the customer: mode, identifier, password, channel, email, phone,
  * name, agree, submit (the step's main button), send, login, verify, reset,
  * create, signup, accept, code, signup-code, resend, change, google. Events from
- * the server: sent, signup-sent, signed-in, failed. Anything that needs the
+ * the server: sent, signed-in, failed. Anything that needs the
  * clock carries `now`.
  */
 export function reduce(state, event) {
@@ -841,7 +801,7 @@ export function reduce(state, event) {
     case 'password':
       return { ...state, password: String(event.value ?? ''), error: clearField(state.error, 'password') }
     case 'channel':
-      if (state.step !== CHOOSE || state.pending) return state
+      if ((state.step !== CHOOSE && state.step !== SIGNUP) || state.pending) return state
       return { ...state, channel: event.channel === 'phone' ? 'phone' : 'email', error: null, notice: '' }
     case 'email':
       return { ...state, email: String(event.value ?? ''), error: clearField(state.error, 'destination', 'email') }
@@ -870,17 +830,15 @@ export function reduce(state, event) {
     case 'code':
       return typeCode(state, event.value)
     case 'signup-code':
-      return typeSignupCode(state, event.channel, event.value)
+      return typeSignupCode(state, event.value)
     case 'resend':
-      return resend(state, event.channel, event.now)
+      return resend(state, event.now)
     case 'change':
       return change(state)
     case 'google':
       return google(state, event.credential)
     case 'sent':
       return sent(state, event)
-    case 'signup-sent':
-      return signupSent(state, event)
     case 'signed-in':
       return signedIn(state, event)
     case 'failed':

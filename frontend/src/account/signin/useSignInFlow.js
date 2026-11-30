@@ -11,26 +11,10 @@ import { resetPassword, sendCode, signInWithGoogle, signInWithPassword, signUp, 
 import { DONE, clockUntil, initialState, reduce } from './flow.js'
 import { SIGN_IN_METHODS } from './methods.js'
 
-/**
- * Both sign-up codes at once. Each answer is kept, refused or not, so the flow
- * can tell which went out: `[{channel, resendAfter} | {channel, error}]`.
- */
-const sendBoth = (sends) =>
-  Promise.all(
-    sends.map(({ channel, destination }) =>
-      sendCode(channel, destination, 'sign_up').then(
-        (answer) => ({ channel, resendAfter: answer?.resend_after }),
-        (error) => ({ channel, error }),
-      ),
-    ),
-  )
-
 function call(request) {
   switch (request.call) {
     case 'send':
       return sendCode(request.channel, request.destination, request.purpose)
-    case 'send-signup':
-      return sendBoth(request.sends)
     case 'login':
       return signInWithPassword(request.identifier, request.password)
     case 'verify':
@@ -51,8 +35,6 @@ function answered(job, answer) {
   switch (job.request.call) {
     case 'send':
       return { type: 'sent', id: job.id, resendAfter: answer?.resend_after, now: Date.now() }
-    case 'send-signup':
-      return { type: 'signup-sent', id: job.id, results: answer, now: Date.now() }
     default:
       return { type: 'signed-in', id: job.id, user: answer?.user ?? null }
   }
@@ -115,8 +97,8 @@ export function useSignInFlow({ onSignedIn, mode, methods = SIGN_IN_METHODS } = 
       setAgreed: (value) => dispatch({ type: 'agree', value }),
       submit: () => dispatch({ type: 'submit', now: Date.now() }),
       setCode: (value) => dispatch({ type: 'code', value }),
-      setSignupCode: (channel, value) => dispatch({ type: 'signup-code', channel, value }),
-      resend: (channel) => dispatch({ type: 'resend', channel, now: Date.now() }),
+      setSignupCode: (value) => dispatch({ type: 'signup-code', value }),
+      resend: () => dispatch({ type: 'resend', now: Date.now() }),
       change: () => dispatch({ type: 'change' }),
       google: (credential) => dispatch({ type: 'google', credential }),
     }),

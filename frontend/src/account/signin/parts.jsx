@@ -1,4 +1,5 @@
-import { forwardRef, useState } from 'react'
+import { forwardRef, useId, useState } from 'react'
+import GoogleButton from './GoogleButton.jsx'
 
 /**
  * A heading at whatever level the flow sits at: h2 inside the sheet, h1 on the
@@ -104,6 +105,47 @@ export const PasswordField = forwardRef(function PasswordField(
     </span>
   )
 })
+
+/**
+ * Continue with Google above a form, then a line with "or" in it, the way most
+ * sign-in pages look. Shown only with a client ID (local development may have
+ * none) and with Google among the ways in. The divider is decoration: hidden
+ * from screen readers, which go straight from the button to the form.
+ */
+export function GoogleFirst({ state, actions, googleClientId }) {
+  if (!googleClientId || !state.methods.includes('google')) return null
+  return (
+    <>
+      <GoogleButton clientId={googleClientId} onCredential={actions.google} disabled={Boolean(state.pending)} />
+      <Message tone="error">{state.error?.field === 'google' ? state.error.message : null}</Message>
+      <div className="signin-or" aria-hidden="true">
+        <span>or</span>
+      </div>
+    </>
+  )
+}
+
+/**
+ * Email or Phone, as two segments: what a code is sent to. `legend` is read
+ * out, not shown ("Send the code to my").
+ */
+export function ChannelTabs({ legend, channel, onChange, disabled }) {
+  const radios = useId()
+  return (
+    <fieldset className="signin-segments" disabled={disabled}>
+      <legend className="visually-hidden">{legend}</legend>
+      {[
+        ['email', 'Email'],
+        ['phone', 'Phone'],
+      ].map(([value, label]) => (
+        <label key={value} className="signin-segment">
+          <input type="radio" name={radios} value={value} checked={channel === value} onChange={() => onChange(value)} />
+          <span>{label}</span>
+        </label>
+      ))}
+    </fieldset>
+  )
+}
 
 /** A word that switches to another way in: "Create an account", "Forgot password?". */
 export function SwitchLink({ onClick, disabled, children, ...rest }) {

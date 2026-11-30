@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react'
-import { SECTION_IDS } from '../../model/checklist.js'
+import { useEffect, useRef, useState } from 'react'
+import { OPEN_CONTACT_EVENT, SECTION_IDS, contactForHash } from '../../model/checklist.js'
 import { contactStatus, verifyPrefill } from '../../model/profile.js'
 import { WORDS } from '../../model/verify.js'
 import { Section } from '../parts/Layout.jsx'
@@ -28,6 +28,17 @@ function ContactRow({ channel, profile, onVerified }) {
   const [said, setSaid] = useState('')
   const buttonRef = useRef(null)
   const label = channel === 'email' ? 'Email' : 'Phone'
+
+  // Opened from the checklist ("Add and verify your mobile number"), or by
+  // arriving at /account#account-phone, when there is something to prove.
+  const needsProof = !status.verified
+  useEffect(() => {
+    if (!needsProof) return undefined
+    if (contactForHash(window.location.hash) === channel) setOpen(true)
+    const open = (event) => event.detail === channel && setOpen(true)
+    window.addEventListener(OPEN_CONTACT_EVENT, open)
+    return () => window.removeEventListener(OPEN_CONTACT_EVENT, open)
+  }, [channel, needsProof])
 
   function close() {
     setOpen(false)

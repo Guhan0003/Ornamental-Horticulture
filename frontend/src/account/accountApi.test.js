@@ -80,11 +80,10 @@ const path = (index = 0) => new URL(calls[index].url).pathname
 
 const SIGN_UP = {
   name: 'Asha',
-  email: 'a@b.co',
-  phone: '+919876543210',
+  channel: 'phone',
+  destination: '+919876543210',
   password: 'long enough',
-  emailCode: '111111',
-  phoneCode: '222222',
+  code: '111111',
 }
 
 test('a code is asked for with its purpose, signing in by default, carrying the cookie', async () => {
@@ -152,18 +151,17 @@ test('signing up sends every field under the server names, and signs in', async 
   assert.equal(path(), '/api/v1/account/auth/signup')
   assert.deepEqual(body(), {
     name: 'Asha',
-    email: 'a@b.co',
-    phone: '+919876543210',
+    channel: 'phone',
+    destination: '+919876543210',
     password: 'long enough',
-    email_code: '111111',
-    phone_code: '222222',
+    code: '111111',
     accept_terms: true,
   })
   assert.equal(calls[0].credentials, 'include')
   assert.equal(session.getState().user.is_new, true)
 })
 
-for (const code of ['wrong_email_code', 'wrong_phone_code', 'terms_required']) {
+for (const code of ['wrong_code', 'terms_required']) {
   test(`a sign-up refused with ${code} arrives with that code, and nothing is signed in`, async () => {
     reply(json(400, { detail: { code, message: 'No.' } }))
     await assert.rejects(

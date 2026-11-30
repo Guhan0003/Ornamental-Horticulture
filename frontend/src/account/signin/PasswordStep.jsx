@@ -1,7 +1,6 @@
 import { useId, useRef } from 'react'
-import GoogleButton from './GoogleButton.jsx'
 import { errorFor, formatWait, modeAllowed, sendLeft } from './flow.js'
-import { Heading, Message, PasswordField, SwitchLink, describedBy } from './parts.jsx'
+import { GoogleFirst, Heading, Message, PasswordField, SwitchLink, describedBy } from './parts.jsx'
 import { useStepFocus } from './useStepFocus.js'
 
 /**
@@ -46,15 +45,7 @@ export default function PasswordStep({ state, now, actions, titleId, headingLeve
         <p className="signin-lede">To keep your addresses and follow your orders.</p>
       )}
 
-      {googleClientId && state.methods.includes('google') && (
-        <>
-          <GoogleButton clientId={googleClientId} onCredential={actions.google} disabled={busy} />
-          <Message tone="error">{errorFor(state, 'google')}</Message>
-          <p className="signin-or">
-            <span>or</span>
-          </p>
-        </>
-      )}
+      <GoogleFirst state={state} actions={actions} googleClientId={googleClientId} />
 
       <div className="signin-field">
         <label className="signin-label" htmlFor={identifierId}>

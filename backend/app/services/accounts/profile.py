@@ -9,6 +9,7 @@ Deleting the account lives in deletion.py.
 
 from datetime import datetime, timezone
 
+from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -38,6 +39,39 @@ def missing(db: Session, user: User) -> list[str]:
     if addresses.count_live(db, user) == 0:
         gaps.append("address")
     return gaps
+
+
+PHONE_REQUIRED = "phone_required"
+NOT_READY_TO_ORDER = "not_ready_to_order"
+
+
+def ensure_can_order(db: Session, user: User) -> None:
+    """
+    Refuse an order from a customer who is missing anything `missing` lists: the
+    same rule as the account page's "Before your first order" checklist, so the
+    two can never disagree. A proved mobile comes first, because the courier
+    rings it; it is a 409 with `phone_required` the shop can send them on from.
+    """
+    gaps = missing(db, user)
+    if not gaps:
+        return
+    if "phone" in gaps:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": PHONE_REQUIRED,
+                "message": "Add and verify your mobile number to place an order.",
+                "missing": gaps,
+            },
+        )
+    raise HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail={
+            "code": NOT_READY_TO_ORDER,
+            "message": "Finish the details under “Before your first order” to place an order.",
+            "missing": gaps,
+        },
+    )
 
 
 def _latest_versions(db: Session, user: User) -> dict[str, str]:

@@ -32,8 +32,10 @@ const ITEMS = {
     href: `#${SECTION_IDS.email}`,
   },
   phone: {
-    title: 'Add and verify your phone',
-    why: 'The courier rings it on the day of delivery.',
+    // Required to order (profile.ensure_can_order on the server), whichever way
+    // the customer signed up.
+    title: 'Add and verify your mobile number',
+    why: 'Needed to place an order: the courier rings it on the day of delivery.',
     href: `#${SECTION_IDS.phone}`,
   },
   address: {
@@ -59,6 +61,21 @@ export function checklist(profile) {
   // `ready_to_order` false with nothing we can name: better no checklist than an empty one.
   if (!items.length) return null
   return { items, done: STEPS.length - items.length, total: STEPS.length }
+}
+
+/**
+ * The email or phone a checklist item is about, or null. Following one of these
+ * opens that contact's add-and-verify box (ContactSection listens for
+ * OPEN_CONTACT_EVENT), and so does arriving at /account with its #anchor.
+ */
+export const contactChannel = (key) => (key === 'email' || key === 'phone' ? key : null)
+
+export const OPEN_CONTACT_EVENT = 'stomatalworld:open-contact'
+
+/** The contact an address's #anchor names (`#account-phone` → 'phone'), or null. */
+export function contactForHash(hash) {
+  const id = String(hash ?? '').replace(/^#/, '')
+  return id === SECTION_IDS.email ? 'email' : id === SECTION_IDS.phone ? 'phone' : null
 }
 
 /** Whether a checklist link stays on the overview (a section) or goes to another page. */

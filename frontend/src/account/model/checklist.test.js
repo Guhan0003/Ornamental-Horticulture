@@ -1,7 +1,15 @@
 // Run with `npm test`.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { FIRST_ADDRESS_HREF, SECTION_IDS, STEPS, checklist, isSameSection } from './checklist.js'
+import {
+  FIRST_ADDRESS_HREF,
+  SECTION_IDS,
+  STEPS,
+  checklist,
+  contactChannel,
+  contactForHash,
+  isSameSection,
+} from './checklist.js'
 import { readServerFile } from './serverSource.js'
 
 const profile = (missing) => ({ ready_to_order: missing.length === 0, missing })
@@ -40,6 +48,23 @@ test('name, email and phone link to their sections; the address to the form, and
   assert.equal(FIRST_ADDRESS_HREF, '/account/addresses/new?next=%2Faccount')
   assert.ok(isSameSection(href.email))
   assert.equal(isSameSection(href.address), false)
+})
+
+test('a verified mobile is asked for as needed to order', () => {
+  const [phone] = checklist(profile(['phone'])).items
+  assert.equal(phone.title, 'Add and verify your mobile number')
+  assert.match(phone.why, /Needed to place an order/)
+})
+
+test('the email and phone items open their own add-and-verify box', () => {
+  assert.equal(contactChannel('phone'), 'phone')
+  assert.equal(contactChannel('email'), 'email')
+  assert.equal(contactChannel('address'), null)
+  assert.equal(contactChannel('name'), null)
+  assert.equal(contactForHash(`#${SECTION_IDS.phone}`), 'phone')
+  assert.equal(contactForHash(SECTION_IDS.email), 'email')
+  assert.equal(contactForHash('#account-name'), null)
+  assert.equal(contactForHash(''), null)
 })
 
 test('a gap the page has no words for is left out, and repeats are dropped', () => {

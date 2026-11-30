@@ -6,7 +6,7 @@ import { formatWait, resendWait, secondsLeft, waitAnnouncement } from './flow.js
  * says it once, and again when it is over.
  *
  * By default it is for the one code on the step (`state.sentTo`). The sign-up
- * codes pass their own `wait`, `resending`, and `what` ("email code").
+ * code passes its own `wait` and `resending`.
  */
 export function ResendLine({
   state,

@@ -198,23 +198,15 @@ export const sendCode = (channel, destination, purpose = 'sign_in') =>
   send('/auth/otp/send', { method: 'POST', body: { channel, destination, purpose } })
 
 /**
- * Make the account: both codes prove the email and the mobile. Refusals carry a
- * code the flow acts on: `terms_required` (the codes stay usable),
- * `wrong_email_code` or `wrong_phone_code` (neither code is used up), or
+ * Make the account with one contact, the email or the mobile the customer chose,
+ * proved by the sign-up code sent to it. Refusals carry a code the flow acts on:
+ * `terms_required` (the code stays usable), `wrong_code` (not used up), or
  * `account_exists`.
  */
-export async function signUp({ name, email, phone, password, emailCode, phoneCode, acceptTerms = false }) {
+export async function signUp({ name, channel, destination, password, code, acceptTerms = false }) {
   const signedIn = await send('/auth/signup', {
     method: 'POST',
-    body: {
-      name,
-      email,
-      phone,
-      password,
-      email_code: emailCode,
-      phone_code: phoneCode,
-      accept_terms: acceptTerms,
-    },
+    body: { name, channel, destination, password, code, accept_terms: acceptTerms },
   })
   setSignedIn(signedIn)
   return signedIn

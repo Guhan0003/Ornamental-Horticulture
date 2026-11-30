@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { checklist, isSameSection } from '../../model/checklist.js'
+import { OPEN_CONTACT_EVENT, checklist, contactChannel, isSameSection } from '../../model/checklist.js'
 
 /**
  * "Before your first order": what is still missing, each with a link to where it
@@ -21,9 +21,10 @@ export default function Checklist({ profile }) {
         {list.items.map((item) => (
           <li key={item.key}>
             {/* A section on this page is a plain anchor, so the browser scrolls to
-                it and moves focus there; another page is a route. */}
+                it and moves focus there; another page is a route. An email or
+                phone item also opens that contact's add-and-verify box. */}
             {isSameSection(item.href) ? (
-              <a className="acct-checklist__link" href={item.href}>
+              <a className="acct-checklist__link" href={item.href} onClick={() => openContact(item.key)}>
                 <ItemText item={item} />
               </a>
             ) : (
@@ -36,6 +37,11 @@ export default function Checklist({ profile }) {
       </ul>
     </section>
   )
+}
+
+function openContact(key) {
+  const channel = contactChannel(key)
+  if (channel) window.dispatchEvent(new CustomEvent(OPEN_CONTACT_EVENT, { detail: channel }))
 }
 
 function ItemText({ item }) {

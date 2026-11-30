@@ -61,11 +61,10 @@ def sign_up(body: SignUp, request: Request, response: Response, db: DbSession):
     user = signin.sign_up(
         db,
         name=body.name,
-        email=body.email,
-        phone=body.phone,
+        channel=body.channel,
+        destination=body.destination,
         password=body.password,
-        email_code=body.email_code,
-        phone_code=body.phone_code,
+        code=body.code,
         accept_terms=body.accept_terms,
         ip=client_key(request),
     )

@@ -255,7 +255,7 @@ to `main` deploys the live shop.
 - [x] Migrations `0008`+: `users`, `user_identities`, `user_sessions`, `otp_challenges`, `addresses`, `user_consents`
 - [x] Google ID-token verification, OTP send and verify with rate limits, refresh sessions, sign out
 - [x] Profile, verify phone and email, addresses CRUD with pincode checks, delete account
-- [x] Reserve the new routes in `RESERVED_SLUGS`; tests for each endpoint, both switch states
+- [x] Reserve the new routes in `RESERVED_SLUGS`; tests for each endpoint
 
 *Notes:* `0008` is checked against the models by autogenerate's own comparison. On 2026-11-29 it was also run on PostgreSQL 16 (up, down to 0007, down to base, up again) with no differences from the models, and every sign-in, profile and address flow was run end to end there.
 The five customer addresses are in `RESERVED_SLUGS`, and every endpoint is tested with accounts on and off.
@@ -263,7 +263,9 @@ Real senders are built: Resend for email, WhatsApp Cloud API and MSG91 for phone
 
 **M2 — Accounts (frontend)**
 - [x] Sign-in sheet: Continue with Google, or email / phone with a code
-- [x] For now Google only: one "Sign in or create an account" screen; the password, code, sign-up and reset steps stay built and tested, switched by `SIGN_IN_METHODS` in `frontend/src/account/signin/methods.js`. The mobile number is to be proved with a code at order time.
+- [x] Continue with Google on top of the sign-in and create-account forms, then "or" and the email / mobile ways in. The ways offered are `SIGN_IN_METHODS` in `frontend/src/account/signin/methods.js` (`['google']` alone gives one Google screen).
+- [x] Signing up proves **one** contact, the customer's choice of email or mobile, with one code (`POST auth/signup` takes `channel`, `destination`, `code`); the other can be added from `/account`.
+- [x] An order needs a verified mobile: `profile.ensure_can_order` refuses with 409 `phone_required` (and `not_ready_to_order` for the checklist's other gaps). The "Before your first order" checklist asks for it, and its link opens the add-and-verify box. Checkout will call it.
 - [x] `/account`: name, email, phone (with verify), addresses (door no., building, street, landmark, city, state, pincode)
 - [x] Content security policy allows Google's sign-in script; the account code is in its own lazy chunk
 

@@ -76,39 +76,27 @@ const passwordTyped = (identifier = 'asha@example.com', password = 'correct hors
 
 /* ---- sign up ---- */
 
-const DETAILS = { name: 'Asha Rao', email: 'asha@example.com', phone: '9876543210', password: 'long enough' }
+const DETAILS = { name: 'Asha Rao', channel: 'email', email: 'asha@example.com', phone: '', password: 'long enough' }
+const BY_PHONE = { ...DETAILS, channel: 'phone', email: '', phone: '9876543210' }
 
 function signUpTyped(details = DETAILS, agreed = true) {
   return run(
     initialState(),
     { type: 'mode', to: 'sign-up' },
     { type: 'name', value: details.name },
-    { type: 'email', value: details.email },
-    { type: 'phone', value: details.phone },
+    { type: 'channel', channel: details.channel },
+    { type: details.channel, value: details[details.channel] },
     { type: 'password', value: details.password },
     { type: 'agree', value: agreed },
   )
 }
 
-const bothSent = (state) =>
-  answer(state, {
-    type: 'signup-sent',
-    results: [
-      { channel: 'email', resendAfter: 60 },
-      { channel: 'phone', resendAfter: 60 },
-    ],
-  })
+/** The code sent: on the code step, nothing typed. */
+const onCodesStep = (details = DETAILS) =>
+  answer(run(signUpTyped(details), { type: 'submit', now: T0 }), { type: 'sent', resendAfter: 60 })
 
-/** Both codes sent: on the codes step, nothing typed. */
-const onCodesStep = () => bothSent(run(signUpTyped(), { type: 'submit', now: T0 }))
-
-/** Both codes typed: the sign-up is on its way. */
-const signingUp = () =>
-  run(
-    onCodesStep(),
-    { type: 'signup-code', channel: 'email', value: SIX },
-    { type: 'signup-code', channel: 'phone', value: OTHER_SIX },
-  )
+/** The code typed: the sign-up is on its way. */
+const signingUp = (details = DETAILS) => run(onCodesStep(details), { type: 'signup-code', value: SIX })
 
 /* ---- forgot password ---- */
 
@@ -183,7 +171,10 @@ describe('the password rule', () => {
     assert.equal(checkSignUp(fine), null)
     assert.deepEqual(checkSignUp({ ...fine, name: '  ' }), { field: 'name', message: MESSAGES.name })
     assert.deepEqual(checkSignUp({ ...fine, email: 'asha' }), { field: 'email', message: MESSAGES.email })
-    assert.deepEqual(checkSignUp({ ...fine, phone: '12345' }), { field: 'phone', message: MESSAGES.phone })
+    assert.deepEqual(checkSignUp({ ...fine, channel: 'phone', phone: '12345' }), { field: 'phone', message: MESSAGES.phone })
+    // Only the chosen contact is checked: a mobile is not needed to sign up by email.
+    assert.equal(checkSignUp({ ...fine, phone: '' }), null)
+    assert.equal(checkSignUp({ ...BY_PHONE, agreed: true }), null)
     assert.deepEqual(checkSignUp({ ...fine, password: 'short' }), { field: 'password', message: MESSAGES.password })
     assert.deepEqual(checkSignUp({ ...fine, agreed: false }), { field: 'terms', message: MESSAGES.terms })
     assert.equal(checkSignUp({ ...fine, name: '', email: '' }).field, 'name')
@@ -305,11 +296,13 @@ describe('switching between the ways in', () => {
     assert.equal(state.phone, '9876543210')
   })
 
-  test('to make an account, an email or mobile typed to sign in fills its own box', () => {
+  test('to make an account, an email or mobile typed to sign in fills its own box, and picks it', () => {
     const byEmail = run(passwordTyped('asha@example.com'), { type: 'mode', to: 'sign-up' })
+    assert.equal(byEmail.channel, 'email')
     assert.equal(byEmail.email, 'asha@example.com')
     assert.equal(byEmail.phone, '')
     const byPhone = run(passwordTyped('9876543210'), { type: 'mode', to: 'sign-up' })
+    assert.equal(byPhone.channel, 'phone')
     assert.equal(byPhone.phone, '9876543210')
     assert.equal(byPhone.email, '')
   })
@@ -329,10 +322,11 @@ describe('switching between the ways in', () => {
   })
 
   test('nothing typed leaves the other boxes as they were', () => {
-    const typed = run(signUpTyped(), { type: 'mode', to: 'sign-in' }, { type: 'identifier', value: '' })
+    const typed = run(signUpTyped(BY_PHONE), { type: 'email', value: 'asha@example.com' }, { type: 'mode', to: 'sign-in' }, { type: 'identifier', value: '' })
     const back = run(typed, { type: 'mode', to: 'sign-up' })
     assert.equal(back.email, 'asha@example.com')
     assert.equal(back.phone, '9876543210')
+    assert.equal(back.channel, 'phone')
   })
 
   test('the password never travels, but the name and the agreement do', () => {
@@ -618,15 +612,15 @@ describe('changing the destination', () => {
 
 describe('creating an account', () => {
   test('each missing or wrong field is caught by its box, before any request', () => {
-    for (const [patch, agreed, field, message] of [
-      [{ name: ' ' }, true, 'name', MESSAGES.name],
-      [{ email: 'asha' }, true, 'email', MESSAGES.email],
-      [{ phone: '12345' }, true, 'phone', MESSAGES.phone],
-      [{ password: '1234567' }, true, 'password', MESSAGES.password],
-      [{ password: 'अ'.repeat(25) }, true, 'password', MESSAGES.password],
-      [{}, false, 'terms', MESSAGES.terms],
+    for (const [details, agreed, field, message] of [
+      [{ ...DETAILS, name: ' ' }, true, 'name', MESSAGES.name],
+      [{ ...DETAILS, email: 'asha' }, true, 'email', MESSAGES.email],
+      [{ ...BY_PHONE, phone: '12345' }, true, 'phone', MESSAGES.phone],
+      [{ ...DETAILS, password: '1234567' }, true, 'password', MESSAGES.password],
+      [{ ...DETAILS, password: 'अ'.repeat(25) }, true, 'password', MESSAGES.password],
+      [DETAILS, false, 'terms', MESSAGES.terms],
     ]) {
-      const state = run(signUpTyped({ ...DETAILS, ...patch }, agreed), { type: 'submit', now: T0 })
+      const state = run(signUpTyped(details, agreed), { type: 'submit', now: T0 })
       assert.equal(state.pending, null, field)
       assert.equal(state.step, SIGNUP, field)
       assert.equal(errorFor(state, field), message, field)
@@ -644,39 +638,48 @@ describe('creating an account', () => {
     assert.equal(run(signUpTyped(), { type: 'name', value: 'a'.repeat(200) }).name.length, 120)
   })
 
-  test('"Create account" asks for a sign-up code to the email and another to the mobile', () => {
+  test('the email or mobile tab can be chosen on the form, and not while a code is on its way', () => {
+    const form = run(initialState(), { type: 'mode', to: 'sign-up' })
+    assert.equal(form.channel, 'email')
+    assert.equal(run(form, { type: 'channel', channel: 'phone' }).channel, 'phone')
+    const sending = run(signUpTyped(), { type: 'submit', now: T0 })
+    assert.equal(run(sending, { type: 'channel', channel: 'phone' }), sending)
+  })
+
+  test('"Create account" asks for one sign-up code, to the email chosen', () => {
     const state = run(signUpTyped({ ...DETAILS, email: ' asha@example.com ' }), { type: 'submit', now: T0 })
     assert.equal(state.pending.kind, 'signup-send')
     assert.deepEqual(state.pending.request, {
-      call: 'send-signup',
-      sends: [
-        { channel: 'email', destination: 'asha@example.com' },
-        { channel: 'phone', destination: '+919876543210' },
-      ],
+      call: 'send',
+      channel: 'email',
+      destination: 'asha@example.com',
+      purpose: 'sign_up',
     })
     // a second press does not send again
     assert.equal(run(state, { type: 'submit', now: T0 }), state)
   })
 
-  test('both codes out goes on to the codes, each with its own countdown', () => {
+  test('or to the mobile chosen, as +91 and ten digits', () => {
+    const state = run(signUpTyped(BY_PHONE), { type: 'submit', now: T0 })
+    assert.deepEqual(state.pending.request, {
+      call: 'send',
+      channel: 'phone',
+      destination: '+919876543210',
+      purpose: 'sign_up',
+    })
+  })
+
+  test('the code out goes on to the code box, with its countdown', () => {
     const state = onCodesStep()
     assert.equal(state.step, SIGNUP_CODES)
-    assert.deepEqual(state.signupSentTo, { email: 'asha@example.com', phone: '+919876543210' })
-    assert.equal(signupResendLeft(state, 'email', T0), 60)
-    assert.equal(signupResendLeft(state, 'phone', T0), 60)
+    assert.deepEqual(state.signupSentTo, { channel: 'email', destination: 'asha@example.com' })
+    assert.equal(signupResendLeft(state, T0), 60)
     assert.equal(state.error, null)
   })
 
   test('a taken email stays on the form, says so by the email, and offers to sign in with it', () => {
     const taken = apiError(409, 'There’s already an account with this email. Sign in instead.', { code: ACCOUNT_EXISTS })
-    const asked = run(signUpTyped(), { type: 'submit', now: T0 })
-    const state = answer(asked, {
-      type: 'signup-sent',
-      results: [
-        { channel: 'email', error: taken },
-        { channel: 'phone', resendAfter: 60 },
-      ],
-    })
+    const state = fail(run(signUpTyped(), { type: 'submit', now: T0 }), taken)
     assert.equal(state.step, SIGNUP)
     assert.equal(errorFor(state, 'email'), taken.message)
     assert.equal(state.error.code, ACCOUNT_EXISTS)
@@ -692,150 +695,97 @@ describe('creating an account', () => {
     const taken = apiError(409, 'There’s already an account with this mobile number. Sign in instead.', {
       code: ACCOUNT_EXISTS,
     })
-    const state = answer(run(signUpTyped(), { type: 'submit', now: T0 }), {
-      type: 'signup-sent',
-      results: [
-        { channel: 'email', resendAfter: 60 },
-        { channel: 'phone', error: taken },
-      ],
-    })
+    const state = fail(run(signUpTyped(BY_PHONE), { type: 'submit', now: T0 }), taken)
     assert.equal(errorFor(state, 'phone'), taken.message)
     assert.equal(state.error.identifier, '9876543210')
     assert.equal(run(state, { type: 'mode', to: 'sign-in', identifier: state.error.identifier }).identifier, '9876543210')
   })
 
-  test('a taken address is shown before any other refusal', () => {
-    const taken = apiError(409, 'taken', { code: ACCOUNT_EXISTS })
-    const state = answer(run(signUpTyped(), { type: 'submit', now: T0 }), {
-      type: 'signup-sent',
-      results: [
-        { channel: 'email', error: apiError(503, 'We couldn’t send the code just now.') },
-        { channel: 'phone', error: taken },
-      ],
-    })
-    assert.equal(state.error.code, ACCOUNT_EXISTS)
-    assert.equal(state.error.field, 'phone')
-  })
-
-  test('a code that did go out is remembered: pressing again sends only the other', () => {
-    const state = answer(run(signUpTyped(), { type: 'submit', now: T0 }), {
-      type: 'signup-sent',
-      results: [
-        { channel: 'email', resendAfter: 60 },
-        { channel: 'phone', error: apiError(503, 'We couldn’t send the code just now.') },
-      ],
-    })
+  test('mobile codes not available yet is said plainly on the form, and nothing moves on', () => {
+    const unavailable = apiError(503, 'Sign-in codes by mobile aren’t available yet.')
+    const state = fail(run(signUpTyped(BY_PHONE), { type: 'submit', now: T0 }), unavailable)
     assert.equal(state.step, SIGNUP)
-    assert.equal(errorFor(state, null), 'We couldn’t send the code just now.')
-    const again = run(state, { type: 'submit', now: T0 + 5000 })
-    assert.deepEqual(again.pending.request.sends, [{ channel: 'phone', destination: '+919876543210' }])
-    const codes = answer(again, { type: 'signup-sent', results: [{ channel: 'phone', resendAfter: 60 }] })
-    assert.equal(codes.step, SIGNUP_CODES)
+    assert.equal(errorFor(state, null), unavailable.message)
+    assert.equal(state.signupSentTo, null)
+    // Switching to the email and pressing again sends there instead.
+    const byEmail = run(state, { type: 'channel', channel: 'email' }, { type: 'email', value: 'asha@example.com' }, { type: 'submit', now: T0 })
+    assert.equal(byEmail.pending.request.channel, 'email')
   })
 
-  test('a mobile the server cannot use is shown by the mobile box', () => {
-    const state = answer(run(signUpTyped(), { type: 'submit', now: T0 }), {
-      type: 'signup-sent',
-      results: [
-        { channel: 'email', resendAfter: 60 },
-        { channel: 'phone', error: apiError(422, MESSAGES.phone) },
-      ],
-    })
+  test('a contact the server cannot use is shown by its box', () => {
+    const state = fail(run(signUpTyped(BY_PHONE), { type: 'submit', now: T0 }), apiError(422, MESSAGES.phone))
     assert.equal(errorFor(state, 'phone'), MESSAGES.phone)
   })
 
   test('too many codes counts down on the button', () => {
     const tooMany = apiError(429, 'Try again in 2 minutes.', { retryAfter: 120 })
-    const state = answer(run(signUpTyped(), { type: 'submit', now: T0 }), {
-      type: 'signup-sent',
-      results: [
-        { channel: 'email', error: tooMany },
-        { channel: 'phone', resendAfter: 60 },
-      ],
-    })
+    const state = fail(run(signUpTyped(), { type: 'submit', now: T0 }), tooMany)
     assert.equal(sendLeft(state, T0), 120)
     assert.equal(run(state, { type: 'submit', now: T0 + 1000 }).pending, null)
-    assert.deepEqual(run(state, { type: 'submit', now: T0 + 120_000 }).pending.request.sends, [
-      { channel: 'email', destination: 'asha@example.com' },
-    ])
+    assert.equal(run(state, { type: 'submit', now: T0 + 120_000 }).pending.request.destination, 'asha@example.com')
   })
 
   test('an answer to an abandoned sign-up is ignored', () => {
     const asked = run(signUpTyped(), { type: 'submit', now: T0 })
     const id = asked.pending.id
     const left = run(asked, { type: 'mode', to: 'sign-in' })
-    assert.equal(run(left, { type: 'signup-sent', id, results: [], now: T0 }), left)
+    assert.equal(run(left, { type: 'sent', id, resendAfter: 60, now: T0 }), left)
   })
 })
 
-describe('the two sign-up codes', () => {
-  test('one code alone does not send anything', () => {
-    const state = run(onCodesStep(), { type: 'signup-code', channel: 'email', value: SIX })
-    assert.equal(state.emailCode, SIX)
-    assert.equal(state.pending, null)
+describe('the sign-up code', () => {
+  test('a short code does not send anything, and the button says so', () => {
+    const typed = run(onCodesStep(), { type: 'signup-code', value: '123' })
+    assert.equal(typed.signupCode, '123')
+    assert.equal(typed.pending, null)
+    assert.equal(errorFor(run(typed, { type: 'submit', now: T0 }), 'signup-code'), MESSAGES.code)
   })
 
-  test('the last digit of the second code makes the account, with everything', () => {
+  test('the last digit makes the account, with everything', () => {
     const state = signingUp()
     assert.equal(state.pending.kind, 'signup')
     assert.deepEqual(state.pending.request, {
       call: 'signup',
       name: 'Asha Rao',
-      email: 'asha@example.com',
-      phone: '+919876543210',
+      channel: 'email',
+      destination: 'asha@example.com',
       password: 'long enough',
-      emailCode: SIX,
-      phoneCode: OTHER_SIX,
+      code: SIX,
       acceptTerms: true,
     })
   })
 
-  test('pressing the button with a code short says which', () => {
-    const noEmail = run(onCodesStep(), { type: 'submit', now: T0 })
-    assert.equal(errorFor(noEmail, 'email-code'), MESSAGES.code)
-    const noPhone = run(onCodesStep(), { type: 'signup-code', channel: 'email', value: SIX }, { type: 'submit', now: T0 })
-    assert.equal(errorFor(noPhone, 'phone-code'), MESSAGES.code)
-    assert.equal(noPhone.pending, null)
+  test('by mobile, the account is made with the mobile', () => {
+    const state = signingUp(BY_PHONE)
+    assert.equal(state.pending.request.channel, 'phone')
+    assert.equal(state.pending.request.destination, '+919876543210')
   })
 
-  test('a wrong email code empties only the email box', () => {
-    const state = fail(signingUp(), apiError(400, WRONG_CODE, { code: 'wrong_email_code' }))
+  test('a wrong code empties the box and says so; the right one sends again', () => {
+    const state = fail(signingUp(), apiError(400, WRONG_CODE, { code: 'wrong_code' }))
     assert.equal(state.step, SIGNUP_CODES)
-    assert.equal(state.emailCode, '')
-    assert.equal(state.phoneCode, OTHER_SIX)
-    assert.equal(errorFor(state, 'email-code'), WRONG_CODE)
-    // typing the right one sends both again
-    const again = run(state, { type: 'signup-code', channel: 'email', value: '111111' })
-    assert.equal(again.pending.request.emailCode, '111111')
-    assert.equal(again.pending.request.phoneCode, OTHER_SIX)
+    assert.equal(state.signupCode, '')
+    assert.equal(errorFor(state, 'signup-code'), WRONG_CODE)
+    const again = run(state, { type: 'signup-code', value: OTHER_SIX })
+    assert.equal(again.pending.request.code, OTHER_SIX)
   })
 
-  test('a wrong mobile code empties only the mobile box', () => {
-    const state = fail(signingUp(), apiError(400, WRONG_CODE, { code: 'wrong_phone_code' }))
-    assert.equal(state.phoneCode, '')
-    assert.equal(state.emailCode, SIX)
-    assert.equal(errorFor(state, 'phone-code'), WRONG_CODE)
-    // typing in the other box does not clear it
-    assert.equal(errorFor(run(state, { type: 'signup-code', channel: 'email', value: '1' }), 'phone-code'), WRONG_CODE)
-  })
-
-  test('terms_required goes back to the form with the box flagged, and the codes still go', () => {
+  test('terms_required goes back to the form with the box flagged, and the same code still goes', () => {
     const message = 'Please agree to the terms and privacy policy to create your account.'
     const state = fail(signingUp(), apiError(400, message, { code: 'terms_required' }))
     assert.equal(state.step, SIGNUP)
     assert.equal(state.agreed, false)
     assert.equal(errorFor(state, 'terms'), message)
-    // ticking it and pressing again makes the account with the same codes, no new ones
+    // ticking it and pressing again makes the account with the same code, no new one
     const again = run(state, { type: 'agree', value: true }, { type: 'submit', now: T0 + 1000 })
     assert.equal(again.pending.kind, 'signup')
     assert.equal(again.pending.request.acceptTerms, true)
-    assert.equal(again.pending.request.emailCode, SIX)
-    assert.equal(again.pending.request.phoneCode, OTHER_SIX)
+    assert.equal(again.pending.request.code, SIX)
   })
 
-  test('an address taken meanwhile goes back to the form, by the right box', () => {
+  test('an address taken meanwhile goes back to the form, by its box', () => {
     const byPhone = fail(
-      signingUp(),
+      signingUp(BY_PHONE),
       apiError(409, 'There’s already an account with this mobile number. Sign in instead.', { code: ACCOUNT_EXISTS }),
     )
     assert.equal(byPhone.step, SIGNUP)
@@ -857,10 +807,10 @@ describe('the two sign-up codes', () => {
     assert.equal(errorFor(other, null), 'Something odd.')
   })
 
-  test('a network failure stays on the codes, keeping both', () => {
+  test('a network failure stays on the code, keeping it', () => {
     const state = fail(signingUp(), apiError(0, 'offline'))
     assert.equal(state.step, SIGNUP_CODES)
-    assert.equal(state.emailCode, SIX)
+    assert.equal(state.signupCode, SIX)
     assert.equal(errorFor(state, null), 'offline')
   })
 
@@ -871,10 +821,10 @@ describe('the two sign-up codes', () => {
     assert.equal(state.password, '')
   })
 
-  test('each code has its own resend, after its own countdown', () => {
-    const state = onCodesStep()
-    assert.equal(run(state, { type: 'resend', channel: 'phone', now: T0 + 30_000 }), state)
-    const resending = run(state, { type: 'resend', channel: 'phone', now: T0 + 60_000 })
+  test('resend waits for its countdown, then sends to the same place', () => {
+    const state = onCodesStep(BY_PHONE)
+    assert.equal(run(state, { type: 'resend', now: T0 + 30_000 }), state)
+    const resending = run(state, { type: 'resend', now: T0 + 60_000 })
     assert.equal(resending.pending.kind, 'signup-resend')
     assert.deepEqual(resending.pending.request, {
       call: 'send',
@@ -884,41 +834,39 @@ describe('the two sign-up codes', () => {
     })
   })
 
-  test('a resent code empties its own box only, and restarts its own countdown', () => {
-    const typed = run(
-      onCodesStep(),
-      { type: 'signup-code', channel: 'email', value: SIX },
-      { type: 'signup-code', channel: 'phone', value: '12' },
-    )
-    const resending = run(typed, { type: 'resend', channel: 'phone', now: T0 + 60_000 })
+  test('a resent code empties the box and restarts the countdown', () => {
+    const typed = run(onCodesStep(), { type: 'signup-code', value: '12' })
+    const resending = run(typed, { type: 'resend', now: T0 + 60_000 })
     const state = answer(resending, { type: 'sent', resendAfter: 90, now: T0 + 60_000 })
-    assert.equal(state.phoneCode, '')
-    assert.equal(state.emailCode, SIX)
-    assert.equal(state.notice, MESSAGES.resentPhone)
-    assert.equal(signupResendLeft(state, 'phone', T0 + 60_000), 90)
-    assert.equal(signupResendLeft(state, 'email', T0 + 60_000), 0)
+    assert.equal(state.step, SIGNUP_CODES)
+    assert.equal(state.signupCode, '')
+    assert.equal(state.notice, MESSAGES.resent)
+    assert.equal(signupResendLeft(state, T0 + 60_000), 90)
   })
 
-  test('change goes back to the form; the same details go straight back to the codes', () => {
-    const typed = run(onCodesStep(), { type: 'signup-code', channel: 'email', value: SIX })
+  test('change goes back to the form; the same details go straight back to the code', () => {
+    const typed = run(onCodesStep(), { type: 'signup-code', value: '12' })
     const back = run(typed, { type: 'change' })
     assert.equal(back.step, SIGNUP)
     const again = run(back, { type: 'submit', now: T0 + 1000 })
     assert.equal(again.step, SIGNUP_CODES)
     assert.equal(again.pending, null)
-    assert.equal(again.emailCode, SIX)
+    assert.equal(again.signupCode, '12')
   })
 
-  test('a changed email gets a new code; the mobile code still stands', () => {
-    const typed = run(
-      onCodesStep(),
-      { type: 'signup-code', channel: 'email', value: SIX },
-      { type: 'signup-code', channel: 'phone', value: '12' },
-    )
+  test('a changed address, or the other tab, gets a new code', () => {
+    const typed = run(onCodesStep(), { type: 'signup-code', value: '12' })
     const changed = run(typed, { type: 'change' }, { type: 'email', value: 'ravi@example.com' }, { type: 'submit', now: T0 })
-    assert.deepEqual(changed.pending.request.sends, [{ channel: 'email', destination: 'ravi@example.com' }])
-    assert.equal(changed.emailCode, '')
-    assert.equal(changed.phoneCode, '12')
+    assert.equal(changed.pending.request.destination, 'ravi@example.com')
+    assert.equal(changed.signupCode, '')
+    const otherTab = run(
+      typed,
+      { type: 'change' },
+      { type: 'channel', channel: 'phone' },
+      { type: 'phone', value: '9876543210' },
+      { type: 'submit', now: T0 },
+    )
+    assert.equal(otherTab.pending.request.channel, 'phone')
   })
 })
 
@@ -1249,9 +1197,9 @@ describe('the ways in offered (methods.js)', () => {
   const GOOGLE_ONLY = ['google']
   const URL_WORDS = ['', 'signup', 'code', 'forgot', 'nonsense', 'toString']
 
-  test('for now the shop offers Google alone', () => {
-    assert.deepEqual(SIGN_IN_METHODS, GOOGLE_ONLY)
-    assert.deepEqual(ALL_SIGN_IN_METHODS, ['google', 'password', 'code'])
+  test('the shop offers every way in: Google, a password and a code', () => {
+    assert.deepEqual(SIGN_IN_METHODS, ['google', 'password', 'code'])
+    assert.deepEqual(ALL_SIGN_IN_METHODS, SIGN_IN_METHODS)
   })
 
   test('with Google alone, the flow and every ?mode= open on the Google screen', () => {
@@ -1320,5 +1268,31 @@ describe('the ways in offered (methods.js)', () => {
     assert.equal(initialState('code', methods).step, CHOOSE)
     assert.equal(initialState('sign-up', methods).step, WITH_GOOGLE)
     assert.equal(run(initialState(undefined, methods), { type: 'mode', to: 'code' }).step, CHOOSE)
+  })
+})
+
+describe('Google from the sign-up form', () => {
+  const onSignUp = () => run(initialState(), { type: 'mode', to: 'sign-up' })
+
+  test('the Google button works on the form too', () => {
+    const asking = run(onSignUp(), { type: 'google', credential: 'jwt' })
+    assert.deepEqual(asking.pending.request, { call: 'google', credential: 'jwt', acceptTerms: false })
+  })
+
+  test('back from the terms, or a refusal, returns to the form it was pressed on', () => {
+    const asking = run(onSignUp(), { type: 'name', value: 'Asha' }, { type: 'google', credential: 'jwt' })
+    const terms = fail(asking, apiError(400, 'agree', { code: 'terms_required' }))
+    assert.equal(terms.step, TERMS)
+    const back = run(terms, { type: 'change' })
+    assert.equal(back.step, SIGNUP)
+    assert.equal(back.name, 'Asha')
+    const refused = fail(asking, apiError(401, 'Google could not confirm that account.'))
+    assert.equal(refused.step, SIGNUP)
+    assert.equal(errorFor(refused, 'google'), 'Google could not confirm that account.')
+  })
+
+  test('not from the code steps', () => {
+    const code = onCodesStep()
+    assert.equal(run(code, { type: 'google', credential: 'jwt' }), code)
   })
 })
