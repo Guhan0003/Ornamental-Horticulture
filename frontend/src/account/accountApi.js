@@ -186,18 +186,59 @@ export async function signInWithGoogle(credential, { acceptTerms = false } = {})
   return signedIn
 }
 
-/** Send a sign-in code. `channel` is 'email' or 'phone'. Resolves `{sent, resend_after}`. */
-export const sendSignInCode = (channel, destination) =>
-  send('/auth/otp/send', { method: 'POST', body: { channel, destination } })
+/**
+ * Send a one-time code. `channel` is 'email' or 'phone'; `purpose` is 'sign_in',
+ * 'sign_up' or 'reset_password'. Resolves `{sent, resend_after}`.
+ *
+ * For signing in and resetting, the server answers the same whether or not an
+ * account holds that address, so the answer says nothing about who has one. For
+ * signing up it refuses an address that is taken, with code `account_exists`.
+ */
+export const sendCode = (channel, destination, purpose = 'sign_in') =>
+  send('/auth/otp/send', { method: 'POST', body: { channel, destination, purpose } })
 
 /**
- * Sign in (or up) with the code. A new account needs `acceptTerms`; without it
- * the server answers with code `terms_required` and the code stays usable.
+ * Make the account: both codes prove the email and the mobile. Refusals carry a
+ * code the flow acts on: `terms_required` (the codes stay usable),
+ * `wrong_email_code` or `wrong_phone_code` (neither code is used up), or
+ * `account_exists`.
  */
-export async function verifySignInCode({ channel, destination, code, acceptTerms = false, name }) {
-  const signedIn = await send('/auth/otp/verify', {
+export async function signUp({ name, email, phone, password, emailCode, phoneCode, acceptTerms = false }) {
+  const signedIn = await send('/auth/signup', {
     method: 'POST',
-    body: { channel, destination, code, accept_terms: acceptTerms, ...(name ? { name } : {}) },
+    body: {
+      name,
+      email,
+      phone,
+      password,
+      email_code: emailCode,
+      phone_code: phoneCode,
+      accept_terms: acceptTerms,
+    },
+  })
+  setSignedIn(signedIn)
+  return signedIn
+}
+
+/** Sign in with an email or mobile number and the password. */
+export async function signInWithPassword(identifier, password) {
+  const signedIn = await send('/auth/login', { method: 'POST', body: { identifier, password } })
+  setSignedIn(signedIn)
+  return signedIn
+}
+
+/** Sign in to an existing account with a code. A code never makes an account. */
+export async function verifySignInCode({ channel, destination, code }) {
+  const signedIn = await send('/auth/otp/verify', { method: 'POST', body: { channel, destination, code } })
+  setSignedIn(signedIn)
+  return signedIn
+}
+
+/** A new password, proved by a reset code. Signs in afterwards; every other session ends. */
+export async function resetPassword({ channel, destination, code, password }) {
+  const signedIn = await send('/auth/password/reset', {
+    method: 'POST',
+    body: { channel, destination, code, password },
   })
   setSignedIn(signedIn)
   return signedIn

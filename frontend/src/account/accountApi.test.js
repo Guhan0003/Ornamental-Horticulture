@@ -75,42 +75,139 @@ test('no body falls back to the status line', () => {
 
 /* ---------------- signing in ---------------- */
 
-test('signing in with a code stores the session in memory, not in storage', async () => {
-  reply(json(200, signedIn('tok-abc')))
-  await api.verifySignInCode({ channel: 'email', destination: 'a@b.c', code: '123456', acceptTerms: true })
+const body = (index = 0) => JSON.parse(calls[index].body)
+const path = (index = 0) => new URL(calls[index].url).pathname
 
+const SIGN_UP = {
+  name: 'Asha',
+  email: 'a@b.co',
+  phone: '+919876543210',
+  password: 'long enough',
+  emailCode: '111111',
+  phoneCode: '222222',
+}
+
+test('a code is asked for with its purpose, signing in by default, carrying the cookie', async () => {
+  reply(json(202, { sent: true, resend_after: 60 }), json(202, { sent: true, resend_after: 60 }))
+  assert.deepEqual(await api.sendCode('email', 'a@b.co'), { sent: true, resend_after: 60 })
+  await api.sendCode('phone', '+919876543210', 'reset_password')
+
+  assert.equal(path(0), '/api/v1/account/auth/otp/send')
+  assert.deepEqual(body(0), { channel: 'email', destination: 'a@b.co', purpose: 'sign_in' })
+  assert.deepEqual(body(1), { channel: 'phone', destination: '+919876543210', purpose: 'reset_password' })
+  assert.equal(calls[0].credentials, 'include')
+})
+
+test('a sign-up code to a taken address is refused with account_exists', async () => {
+  const taken = { code: 'account_exists', message: 'There’s already an account with this email. Sign in instead.' }
+  reply(json(409, { detail: taken }))
+  await assert.rejects(
+    api.sendCode('email', 'a@b.co', 'sign_up'),
+    (error) => error.status === 409 && error.code === 'account_exists' && error.message === taken.message,
+  )
+  assert.equal(body().purpose, 'sign_up')
+})
+
+test('signing in with a code sends only the code, and stores the session in memory, not in storage', async () => {
+  reply(json(200, signedIn('tok-abc')))
+  await api.verifySignInCode({ channel: 'email', destination: 'a@b.c', code: '123456', acceptTerms: true, name: 'x' })
+
+  assert.equal(path(), '/api/v1/account/auth/otp/verify')
   assert.equal(session.getState().status, 'signed_in')
   assert.equal(session.getAccessToken(), 'tok-abc')
   assert.equal(store.get(session.SIGNED_IN_HINT), '1')
   assert.ok(![...store.values()].includes('tok-abc'), 'the token is never written to storage')
   assert.equal(calls[0].credentials, 'include', 'sign-in routes carry the refresh cookie')
-  assert.deepEqual(JSON.parse(calls[0].body), {
-    channel: 'email',
-    destination: 'a@b.c',
-    code: '123456',
-    accept_terms: true,
-  })
+  assert.deepEqual(body(), { channel: 'email', destination: 'a@b.c', code: '123456' })
 })
 
-test('terms_required arrives as an error with its code, and nothing is signed in', async () => {
-  reply(json(400, { detail: { code: 'terms_required', message: 'Please agree to the terms.' } }))
+test('signing in with a password sends the identifier and password, and signs in', async () => {
+  reply(json(200, signedIn('tok-pw')))
+  await api.signInWithPassword('+919876543210', 'correct horse')
+  assert.equal(path(), '/api/v1/account/auth/login')
+  assert.deepEqual(body(), { identifier: '+919876543210', password: 'correct horse' })
+  assert.equal(calls[0].credentials, 'include')
+  assert.equal(session.getAccessToken(), 'tok-pw')
+})
+
+test('a wrong password is a 401 with the server sentence, no renewal, and nothing signed in', async () => {
+  const message = 'That email or mobile number and password don’t match.'
+  reply(json(401, { detail: message }))
+  await assert.rejects(api.signInWithPassword('a@b.co', 'nope'), (error) => error.status === 401 && error.message === message)
+  assert.equal(calls.length, 1, 'no refresh is tried')
+  assert.notEqual(session.getState().status, 'signed_in')
+})
+
+test('a locked-out password sign-in says when to try again', async () => {
+  reply(json(429, { detail: 'Try again in 15 minutes.' }, { 'retry-after': '900' }))
   await assert.rejects(
-    api.verifySignInCode({ channel: 'email', destination: 'a@b.c', code: '1' }),
-    (error) => error.status === 400 && error.code === 'terms_required',
+    api.signInWithPassword('a@b.co', 'nope'),
+    (error) => error.status === 429 && error.retryAfter === 900 && error.message === 'Try again in 15 minutes.',
+  )
+})
+
+test('signing up sends every field under the server names, and signs in', async () => {
+  reply(json(200, signedIn('tok-new', { public_id: 'p2', name: 'Asha', is_new: true })))
+  await api.signUp({ ...SIGN_UP, acceptTerms: true })
+  assert.equal(path(), '/api/v1/account/auth/signup')
+  assert.deepEqual(body(), {
+    name: 'Asha',
+    email: 'a@b.co',
+    phone: '+919876543210',
+    password: 'long enough',
+    email_code: '111111',
+    phone_code: '222222',
+    accept_terms: true,
+  })
+  assert.equal(calls[0].credentials, 'include')
+  assert.equal(session.getState().user.is_new, true)
+})
+
+for (const code of ['wrong_email_code', 'wrong_phone_code', 'terms_required']) {
+  test(`a sign-up refused with ${code} arrives with that code, and nothing is signed in`, async () => {
+    reply(json(400, { detail: { code, message: 'No.' } }))
+    await assert.rejects(
+      api.signUp(SIGN_UP),
+      (error) => error.status === 400 && error.code === code && error.message === 'No.',
+    )
+    assert.equal(body().accept_terms, false, 'the terms are not agreed unless said')
+    assert.notEqual(session.getState().status, 'signed_in')
+  })
+}
+
+test('a sign-up to an address taken meanwhile is a 409 account_exists', async () => {
+  reply(json(409, { detail: { code: 'account_exists', message: 'Taken.' } }))
+  await assert.rejects(api.signUp(SIGN_UP), (error) => error.status === 409 && error.code === 'account_exists')
+})
+
+test('resetting the password sends the code and the new password, and signs in', async () => {
+  reply(json(200, signedIn('tok-reset')))
+  await api.resetPassword({ channel: 'phone', destination: '+919876543210', code: '123456', password: 'new password' })
+  assert.equal(path(), '/api/v1/account/auth/password/reset')
+  assert.deepEqual(body(), { channel: 'phone', destination: '+919876543210', code: '123456', password: 'new password' })
+  assert.equal(calls[0].credentials, 'include')
+  assert.equal(session.getAccessToken(), 'tok-reset')
+})
+
+test('a bad reset code is a 400, and nothing is signed in', async () => {
+  reply(json(400, { detail: 'That code isn’t right, or it has expired. Ask for a new one.' }))
+  await assert.rejects(
+    api.resetPassword({ channel: 'email', destination: 'a@b.co', code: '000000', password: 'new password' }),
+    (error) => error.status === 400 && error.code === null,
   )
   assert.notEqual(session.getState().status, 'signed_in')
 })
 
 test('a 429 says when to try again', async () => {
   reply(json(429, { detail: 'Try again in 1 minute.' }, { 'retry-after': '42' }))
-  await assert.rejects(api.sendSignInCode('email', 'a@b.c'), (error) => error.retryAfter === 42)
+  await assert.rejects(api.sendCode('email', 'a@b.c'), (error) => error.retryAfter === 42)
 })
 
 test('an unreachable server is a status-0 error with a plain sentence', async () => {
   reply(() => {
     throw new TypeError('Failed to fetch')
   })
-  await assert.rejects(api.sendSignInCode('email', 'a@b.c'), (error) => error.status === 0)
+  await assert.rejects(api.sendCode('email', 'a@b.c'), (error) => error.status === 0)
 })
 
 /* ---------------- authed requests ---------------- */
