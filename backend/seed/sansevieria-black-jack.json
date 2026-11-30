@@ -1,0 +1,61 @@
+{
+  "slug": "sansevieria-black-jack",
+  "common_name": "Sansevieria Black Jack",
+  "scientific_name": "Dracaena trifasciata (Sansevieria trifasciata)",
+  "price_minor": 39900,
+  "price_note": "with white decor pot",
+  "availability": "in_stock",
+  "image": {
+    "file": "sansevieria-black-jack.jpg",
+    "alt": "A Sansevieria Black Jack in a white pot, its upright dark green leaves edged in yellow"
+  },
+  "profile": {
+    "environment": "Indoor & outdoor",
+    "light": {
+      "label": "Medium to bright indirect light",
+      "note": "Tolerates low light and some direct sun",
+      "ideal": [
+        1,
+        2
+      ],
+      "tolerates": [
+        0,
+        3
+      ]
+    },
+    "landscape_use": {
+      "items": [
+        "Dry and rock gardens",
+        "Courtyards and patios"
+      ],
+      "note": "Frost-free zones only; grow it in a pot, since it spreads by underground stems"
+    },
+    "home_use": {
+      "items": [
+        "Bedrooms and offices",
+        "Entryways and hallways",
+        "Low-light corners",
+        "Desks and shelves"
+      ],
+      "note": "Fits bright or dim spots; water only when the soil is dry"
+    }
+  },
+  "snap": "A snake plant with deep green, almost black leaves and a thin pale edge, standing upright in a tidy fan. It looks smart in a white pot, and it forgives dim rooms, dry air and missed waterings. Mildly toxic to cats and dogs if eaten.",
+  "deep_dive": [
+    {
+      "icon": "origin",
+      "title": "Origin & Habit",
+      "body": "Native to the dry tropical regions of Africa, Madagascar and southern Asia, where snake plants grow in rocky, sandy ground. That is why they store water in thick, upright leaves and spread by underground stems. An evergreen plant that keeps its shape for years. It stays upright and tidy, and grows slowly."
+    },
+    {
+      "icon": "water",
+      "title": "Key Care Rule",
+      "body": "Let the soil dry out completely between waterings, and when in doubt, don't water. Too much water is the main thing that kills a snake plant, because the roots rot. Water about every 2–3 weeks, and less in winter. Use a gritty, fast-draining mix and a pot with drainage holes. Keep it above 10°C."
+    },
+    {
+      "icon": "sparkle",
+      "title": "Special Feature",
+      "body": "The leaves are so dark they look nearly black against the soil, with a thin pale line along the edge. Because the colour comes from the leaf itself rather than a bright edge, it looks the same in a dim room as in a bright one."
+    }
+  ]
+}

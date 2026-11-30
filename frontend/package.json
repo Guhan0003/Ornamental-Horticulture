@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "node scripts/build-catalogue.js && vite build",
+    "build": "node scripts/build-catalogue.js && vite build && node scripts/build-share.js",
     "preview": "vite preview",
     "test": "node --test",
     "catalogue": "node scripts/build-catalogue.js"

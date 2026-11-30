@@ -1,0 +1,61 @@
+{
+  "slug": "sansevieria-tornado-twist",
+  "common_name": "Sansevieria Tornado Twist",
+  "scientific_name": "Dracaena trifasciata (Sansevieria trifasciata)",
+  "price_minor": 39900,
+  "price_note": "with white decor pot",
+  "availability": "in_stock",
+  "image": {
+    "file": "sansevieria-tornado-twist.jpg",
+    "alt": "A Sansevieria Tornado Twist in a clear nursery pot beside its white decor pot, its green leaves with yellow edges twisting like a spiral"
+  },
+  "profile": {
+    "environment": "Indoor & outdoor",
+    "light": {
+      "label": "Medium to bright indirect light",
+      "note": "Tolerates low light and some direct sun",
+      "ideal": [
+        1,
+        2
+      ],
+      "tolerates": [
+        0,
+        3
+      ]
+    },
+    "landscape_use": {
+      "items": [
+        "Dry and rock gardens",
+        "Courtyards and patios"
+      ],
+      "note": "Frost-free zones only; grow it in a pot, since it spreads by underground stems"
+    },
+    "home_use": {
+      "items": [
+        "Bedrooms and offices",
+        "Entryways and hallways",
+        "Low-light corners",
+        "Desks and shelves"
+      ],
+      "note": "Fits bright or dim spots; water only when the soil is dry"
+    }
+  },
+  "snap": "A small snake plant whose leaves twist and curl like a spiral, green with a yellow edge. Compact and sculptural, it suits a desk or shelf and thrives on dry air and neglect. Mildly toxic to cats and dogs if eaten.",
+  "deep_dive": [
+    {
+      "icon": "origin",
+      "title": "Origin & Habit",
+      "body": "Native to the dry tropical regions of Africa, Madagascar and southern Asia, where snake plants grow in rocky, sandy ground. That is why they store water in thick, upright leaves and spread by underground stems. An evergreen plant that keeps its shape for years. This one stays compact, so it suits a desk, a shelf or a windowsill."
+    },
+    {
+      "icon": "water",
+      "title": "Key Care Rule",
+      "body": "Let the soil dry out completely between waterings, and when in doubt, don't water. Too much water is the main thing that kills a snake plant, because the roots rot. Water about every 2–3 weeks, and less in winter. Use a gritty, fast-draining mix and a pot with drainage holes. Keep it above 10°C."
+    },
+    {
+      "icon": "sparkle",
+      "title": "Special Feature",
+      "body": "The leaves spiral as they grow, so no two plants have quite the same shape. It stays compact, which makes it a good fit for a desk or a windowsill. Keep it in bright indirect light and the yellow edges stay strongest."
+    }
+  ]
+}

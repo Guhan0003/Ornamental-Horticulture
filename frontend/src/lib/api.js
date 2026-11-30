@@ -1,11 +1,11 @@
 /**
  * Client for the FastAPI backend.
  *
- * Production builds talk to the deployed API and development builds to a
- * local one. Set VITE_API_URL (frontend/.env.local, or the Vercel project's
+ * Production builds talk to the Mumbai API and development builds to a
+ * local one. Set VITE_API_URL (frontend/.env.local, or the Amplify
  * environment variables) to point somewhere else.
  */
-const PRODUCTION_API = 'https://stomatalworld-api.vercel.app'
+const PRODUCTION_API = 'https://api.stomatalworld.app'
 const DEVELOPMENT_API = 'http://localhost:8000'
 
 // Vite replaces import.meta.env when it builds; under `node --test` there is

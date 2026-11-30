@@ -1,0 +1,63 @@
+{
+  "slug": "philodendron-heartleaf-lemon-lime",
+  "common_name": "Philodendron Heartleaf Lemon Lime",
+  "scientific_name": "Philodendron hederaceum 'Lemon Lime'",
+  "price_minor": 34900,
+  "price_note": "with white decor pot",
+  "availability": "in_stock",
+  "image": {
+    "file": "philodendron-heartleaf-lemon-lime.jpg",
+    "alt": "A Philodendron Heartleaf Lemon Lime in a white pot, its heart-shaped leaves a bright lime green"
+  },
+  "gallery": [
+    {
+      "file": "philodendron-heartleaf-lemon-lime-2.jpg",
+      "alt": "The Philodendron Heartleaf Lemon Lime from the front, in a white pot on a pale wooden surface"
+    }
+  ],
+  "profile": {
+    "environment": "Indoor",
+    "light": {
+      "label": "Bright indirect light",
+      "note": "Tolerates medium light, but new leaves turn a plainer green",
+      "ideal": [
+        2
+      ],
+      "tolerates": [
+        1
+      ]
+    },
+    "landscape_use": {
+      "items": [
+        "Shaded verandahs and balconies"
+      ],
+      "note": "Frost-free zones, out of direct sun"
+    },
+    "home_use": {
+      "items": [
+        "Hanging basket",
+        "Shelf trailer",
+        "Desk plant"
+      ],
+      "note": "Trails from a shelf or climbs a pole; keep it away from cold drafts"
+    }
+  },
+  "snap": "A heartleaf Philodendron with bright lime-green, heart-shaped leaves that glow against a white pot. It trails from a shelf or climbs a pole, forgives a missed watering, and is toxic to cats and dogs if chewed.",
+  "deep_dive": [
+    {
+      "icon": "origin",
+      "title": "Origin & Habit",
+      "body": "A bright, lime-leaved form of the common heartleaf Philodendron from Central America and the Caribbean — the same species as the Brasil and the velvet-leaved Micans. It grows quickly, trailing from a shelf or climbing a pole with bigger leaves each time."
+    },
+    {
+      "icon": "water",
+      "title": "Key Care Rule",
+      "body": "Water when the top 2–3 cm of soil has dried. Like other heartleaf Philodendrons it wilts plainly when thirsty and recovers within hours of a drink, which makes it a forgiving first plant. Give it bright indirect light and a pot with drainage holes, and keep it away from cold drafts."
+    },
+    {
+      "icon": "sparkle",
+      "title": "Special Feature",
+      "body": "The leaves come out a bright lime or chartreuse green, the colour in its name, and are at their brightest in bright indirect light. In a dim spot new leaves turn a deeper, plainer green. Pinching a long stem back makes the plant bushier."
+    }
+  ]
+}

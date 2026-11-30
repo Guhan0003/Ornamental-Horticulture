@@ -55,7 +55,7 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 // here is all it takes to ship them. CATALOGUE_OUT is for the tests.
 const OUT = process.env.CATALOGUE_OUT || join(HERE, '..', 'public', 'catalogue')
 
-const API_URL = (process.env.VITE_API_URL || 'https://stomatalworld-api.vercel.app').replace(
+const API_URL = (process.env.VITE_API_URL || 'https://api.stomatalworld.app').replace(
   /\/$/,
   '',
 )

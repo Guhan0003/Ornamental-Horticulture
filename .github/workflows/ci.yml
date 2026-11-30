@@ -86,3 +86,38 @@ jobs:
       # what Vercel runs.
       - name: Test
         run: node --test server/
+
+  deploy-api:
+    name: deploy API
+    needs: [backend, frontend, share]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_API == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Update the Mumbai server and restart the API
+        env:
+          SSH_KEY: ${{ secrets.API_SSH_KEY }}
+          API_HOST: ${{ secrets.API_HOST }}
+          API_USER: ${{ secrets.API_USER }}
+        run: |
+          mkdir -p ~/.ssh
+          umask 077
+          # A raw key pasted from the Lightsail terminal often loses its line
+          # breaks. A single base64 line survives that, so accept either form.
+          if printf '%s\n' "$SSH_KEY" | grep -q 'BEGIN OPENSSH PRIVATE KEY'; then
+            printf '%s\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/deploy_key
+          else
+            printf '%s' "$SSH_KEY" | tr -d '[:space:]' | base64 -d > ~/.ssh/deploy_key
+          fi
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keygen -y -f ~/.ssh/deploy_key > /dev/null
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new "$API_USER@$API_HOST" 'bash -s' << 'EOF'
+          set -eu
+          cd /opt/stomatalworld
+          git fetch --depth 1 origin main
+          git reset --hard FETCH_HEAD
+          backend/.venv/bin/pip install -r backend/requirements.txt
+          (cd backend && .venv/bin/alembic upgrade head)
+          sudo systemctl restart stomatal-api
+          sleep 2
+          curl -fsS http://127.0.0.1/health
+          EOF

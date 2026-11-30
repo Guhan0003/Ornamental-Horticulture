@@ -1,0 +1,60 @@
+{
+  "slug": "sansevieria-whale-fin",
+  "common_name": "Sansevieria Whale Fin",
+  "scientific_name": "Dracaena masoniana (Sansevieria masoniana)",
+  "price_minor": 39900,
+  "price_note": "with white decor pot",
+  "availability": "in_stock",
+  "image": {
+    "file": "sansevieria-whale-fin.jpg",
+    "alt": "A Sansevieria Whale Fin in a white pot, one broad paddle-shaped leaf mottled in two greens"
+  },
+  "profile": {
+    "environment": "Indoor & outdoor",
+    "light": {
+      "label": "Bright indirect light",
+      "note": "Gentle sun is fine; it grows slowly in low light",
+      "ideal": [
+        2
+      ],
+      "tolerates": [
+        1,
+        3
+      ]
+    },
+    "landscape_use": {
+      "items": [
+        "Dry and rock gardens",
+        "Courtyards and patios"
+      ],
+      "note": "Frost-free zones only; grow it in a pot, since it spreads by underground stems"
+    },
+    "home_use": {
+      "items": [
+        "Desks and shelves",
+        "Bright living room",
+        "Office tables",
+        "Entryways"
+      ],
+      "note": "A bright spot keeps it growing; water only when the soil is completely dry"
+    }
+  },
+  "snap": "A snake plant that grows one huge, flat, paddle-shaped leaf, mottled in two greens like the fin of a whale. It is slow, sculptural and asks for very little. Mildly toxic to cats and dogs if eaten.",
+  "deep_dive": [
+    {
+      "icon": "origin",
+      "title": "Origin & Habit",
+      "body": "Native to tropical Africa, where it grows in dry, rocky ground. Its thick leaf stores water, and the plant spreads by underground stems that send up new leaves over time. It grows slowly, and over many years an established plant can reach a metre or more."
+    },
+    {
+      "icon": "water",
+      "title": "Key Care Rule",
+      "body": "Water sparingly: let the mix dry out completely, then water about once a month, and less in winter. Keep water out of the base of the leaf, because it can rot there. Use a gritty, fast-draining mix and a pot with drainage holes. It likes bright indirect light and gentle sun, and grows slowly in a dim corner. Keep it above 10°C."
+    },
+    {
+      "icon": "sparkle",
+      "title": "Special Feature",
+      "body": "One broad, flat leaf in light and dark green, a shape unlike any other snake plant. It makes a bold statement alone on a desk or shelf, and new leaves follow slowly as the plant matures."
+    }
+  ]
+}

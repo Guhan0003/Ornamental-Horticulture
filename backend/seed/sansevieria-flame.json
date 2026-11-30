@@ -1,0 +1,61 @@
+{
+  "slug": "sansevieria-flame",
+  "common_name": "Sansevieria Flame",
+  "scientific_name": "Dracaena trifasciata (Sansevieria trifasciata)",
+  "price_minor": 39900,
+  "price_note": "with white decor pot",
+  "availability": "in_stock",
+  "image": {
+    "file": "sansevieria-flame.jpg",
+    "alt": "A Sansevieria Flame in a white pot, its tall upright leaves striped in yellow and dark green"
+  },
+  "profile": {
+    "environment": "Indoor & outdoor",
+    "light": {
+      "label": "Medium to bright indirect light",
+      "note": "Tolerates low light and some direct sun",
+      "ideal": [
+        1,
+        2
+      ],
+      "tolerates": [
+        0,
+        3
+      ]
+    },
+    "landscape_use": {
+      "items": [
+        "Dry and rock gardens",
+        "Courtyards and patios"
+      ],
+      "note": "Frost-free zones only; grow it in a pot, since it spreads by underground stems"
+    },
+    "home_use": {
+      "items": [
+        "Bedrooms and offices",
+        "Entryways and hallways",
+        "Low-light corners",
+        "Desks and shelves"
+      ],
+      "note": "Fits bright or dim spots; water only when the soil is dry"
+    }
+  },
+  "snap": "A tall snake plant whose upright leaves fan out like a flame, striped in yellow and dark green. It adds height and colour with very little care, and it handles dim rooms, dry air and missed waterings. Mildly toxic to cats and dogs if eaten.",
+  "deep_dive": [
+    {
+      "icon": "origin",
+      "title": "Origin & Habit",
+      "body": "Native to the dry tropical regions of Africa, Madagascar and southern Asia, where snake plants grow in rocky, sandy ground. That is why they store water in thick, upright leaves and spread by underground stems. An evergreen plant that keeps its shape for years. It stands tall and narrow, so it fits beside a sofa or in a floor planter."
+    },
+    {
+      "icon": "water",
+      "title": "Key Care Rule",
+      "body": "Let the soil dry out completely between waterings, and when in doubt, don't water. Too much water is the main thing that kills a snake plant, because the roots rot. Water about every 2–3 weeks, and less in winter. Use a gritty, fast-draining mix and a pot with drainage holes. Keep it above 10°C."
+    },
+    {
+      "icon": "sparkle",
+      "title": "Special Feature",
+      "body": "The leaves rise in a pointed fan with broad stripes of yellow and deep green, like the tongue of a flame. The yellow is strongest in bright indirect light."
+    }
+  ]
+}

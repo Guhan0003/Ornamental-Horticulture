@@ -22,7 +22,7 @@ const SITE_NAME = 'StomatalWorld'
 // or Google and WhatsApp treat the same page on two hosts as two pages. SITE_URL
 // overrides it without a code change if the domain ever moves again.
 const DEFAULT_SITE_URL = 'https://www.stomatalworld.app'
-const DEFAULT_API_URL = 'https://stomatalworld-api.vercel.app'
+const DEFAULT_API_URL = 'https://api.stomatalworld.app'
 
 const escapeHtml = (value) =>
   String(value ?? '')

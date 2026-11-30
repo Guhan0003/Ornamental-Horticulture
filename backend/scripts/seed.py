@@ -3,8 +3,9 @@ Load the plants in seed/ into the database.
 
     python scripts/seed.py
 
-Each seed/<slug>.json is one plant, with `image.file` naming a photo beside it.
-The photo goes through the same optimisation and storage as an admin upload,
+Each seed/<slug>.json is one plant, with `image.file` naming a photo beside it,
+and, optionally, `gallery` entries that each name a further photo the same way.
+Every photo goes through the same optimisation and storage as an admin upload,
 so it lands in Supabase Storage when that is configured and on local disk
 otherwise. Plants whose address is already taken, or retired, are skipped, so
 running this twice is harmless.
@@ -27,6 +28,13 @@ from app.services.variants import sync_default_from_plant  # noqa: E402
 SEED_DIR = ROOT / "seed"
 
 
+def store(entry: dict) -> None:
+    """Replace an entry's `file` with the stored photo's url, preview and backdrop colour."""
+    image = optimize((SEED_DIR / entry.pop("file")).read_bytes())
+    url = get_storage().save(image.data, image.extension, image.content_type)
+    entry.update(url=url, placeholder=image.placeholder, background=image.background)
+
+
 def main() -> int:
     db = SessionLocal()
     try:
@@ -38,11 +46,9 @@ def main() -> int:
                 print(f"skip   {slug} (address already used)")
                 continue
 
-            image = optimize((SEED_DIR / raw["image"].pop("file")).read_bytes())
-            url = get_storage().save(image.data, image.extension, image.content_type)
-            raw["image"].update(
-                url=url, placeholder=image.placeholder, background=image.background
-            )
+            store(raw["image"])
+            for extra in raw.get("gallery", []):
+                store(extra)
 
             # Same validation as the admin dashboard.
             plant = PlantCreate.model_validate(raw)
@@ -51,7 +57,7 @@ def main() -> int:
             # Its one size, as the admin dashboard would make it.
             sync_default_from_plant(db, created)
             db.commit()
-            print(f"added  {slug} -> {url}")
+            print(f"added  {slug} -> {plant.image.url}")
     finally:
         db.close()
     return 0
