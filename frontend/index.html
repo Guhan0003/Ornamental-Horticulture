@@ -73,6 +73,38 @@
          round (Peace Lily — StomatalWorld), because there the plant is what was
          searched for. -->
     <title>StomatalWorld — Live plants, ready to take home</title>
+    <!-- The build writes the shop's words into #root so a crawler can read them.
+         They are plain HTML, and the same file is what a person opens, so those
+         words would flash on screen until the script replaces them. Hold them
+         back, on the shop's own paper, and show them only when there is no
+         script to do that. The colour is --bg in src/styles/index.css; if that
+         changes, change it here too. -->
+    <style>
+      html {
+        background: #f5f2e9;
+        color-scheme: light;
+        height: 100%;
+      }
+      body {
+        margin: 0;
+        height: 100%;
+        background: #f5f2e9;
+      }
+      #root.booting {
+        visibility: hidden;
+        height: 100%;
+        overflow: hidden;
+      }
+    </style>
+    <noscript>
+      <style>
+        #root.booting {
+          visibility: visible;
+          height: auto;
+          overflow: visible;
+        }
+      </style>
+    </noscript>
     <!-- The plants come from here, a different address from the page, and opening a
          connection to it takes a moment. Starting now, while the page's script is
          still downloading, means it is already open when the plant list is asked for.
@@ -86,7 +118,7 @@
     />
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root" class="booting"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

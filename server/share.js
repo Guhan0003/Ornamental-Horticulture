@@ -162,26 +162,29 @@ function injectMeta(html, meta, snap) {
 /* ---------------- the words of the page, for a crawler that runs no JavaScript ---------------- */
 
 /**
- * The site draws itself with JavaScript, so what arrives in the HTML is an empty
- * div. A person's browser fills it in; a crawler that does not run scripts sees
- * nothing, and Google has to come back a second time, later, to render the page
- * before it can read a word of it. On a new domain that delay is the difference
- * between being found this month and next.
+ * The site draws itself with JavaScript. Left empty, the div it draws into is
+ * a blank page to a crawler that does not run scripts, and Google has to come
+ * back a second time, later, to render it before it can read a word. On a new
+ * domain that delay is the difference between being found this month and next.
  *
- * So the crawler-only functions in /api put the page's own words into that div
- * as plain HTML. This is the same content the browser would draw — the same
- * names, the same prices, the same description — written out ahead of time. It
- * has to stay that way: showing a crawler something a visitor cannot see is
- * cloaking, and is punished. Nothing here is styled, because nobody looks at it.
+ * So these words are written into that div: the same names, prices and
+ * descriptions the app draws. It has to stay that way. Showing a crawler
+ * something a visitor cannot see is cloaking, and is punished.
  *
- * It is also how Google finds the plants at all. Every plant page is linked from
- * the home page's list below, so a crawler can walk the whole shop from the
- * front door instead of relying on the sitemap alone.
+ * The build serves that file to people as well as to crawlers. The words are
+ * plain HTML, so they would flash on screen until the script replaces them.
+ * The shell marks the div as booting and hides it; the script takes that mark
+ * off once it has drawn. Keep the mark when it is there. A browser with no
+ * JavaScript is told to show the words, which is the same page, not a second one.
+ *
+ * The list is also how Google finds the plants. Every plant page is linked from
+ * the home page, so a crawler can walk the whole shop from the front door
+ * instead of relying on the sitemap alone.
  */
 function injectBody(html, bodyHtml) {
   return html.replace(
-    '<div id="root"></div>',
-    `<div id="root">${bodyHtml}</div>`,
+    /<div id="root"( class="booting")?><\/div>/,
+    `<div id="root"$1>${bodyHtml}</div>`,
   )
 }
 

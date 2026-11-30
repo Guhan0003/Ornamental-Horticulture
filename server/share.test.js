@@ -318,6 +318,15 @@ const fullBirkin = {
   related: [{ slug: 'neon-pothos', common_name: 'Neon Pothos' }],
 }
 
+test('the words keep the booting mark, so they stay hidden until the app draws', () => {
+  const shell = BASE.replace('<div id="root"></div>', '<div id="root" class="booting"></div>')
+  const page = injectBody(shell, plantBodyHtml(fullBirkin, SITE))
+
+  assert.match(page, /<div id="root" class="booting">/)
+  assert.ok(page.includes('<h1>Philodendron Birkin</h1>'))
+  assert.ok(!page.includes('<div id="root" class="booting"></div>'))
+})
+
 test('the body a crawler gets is the page’s own words, not an empty div', () => {
   const page = injectBody(BASE, plantBodyHtml(fullBirkin, SITE))
 
