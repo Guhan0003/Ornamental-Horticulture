@@ -1,6 +1,6 @@
 import { useId, useRef } from 'react'
 import CodeInput from '../ui/CodeInput.jsx'
-import { CODE_LENGTH, describeDestination, errorFor, noAccountNote } from './flow.js'
+import { CODE_LENGTH, describeDestination, errorFor, modeAllowed, noAccountNote } from './flow.js'
 import { Heading, Message, SwitchLink, describedBy } from './parts.jsx'
 import { ResendLine } from './ResendLine.jsx'
 import { useStepFocus } from './useStepFocus.js'
@@ -82,14 +82,16 @@ export default function CodeStep({ state, now, actions, titleId, headingLevel })
       <Message tone="notice">{state.notice}</Message>
       <Message>{errorFor(state, null)}</Message>
 
-      <p className="signin-switch">
-        <span>
-          No account yet?{' '}
-          <SwitchLink onClick={() => actions.mode('sign-up')} disabled={checking}>
-            Create an account
-          </SwitchLink>
-        </span>
-      </p>
+      {modeAllowed('sign-up', state.methods) && (
+        <p className="signin-switch">
+          <span>
+            No account yet?{' '}
+            <SwitchLink onClick={() => actions.mode('sign-up')} disabled={checking}>
+              Create an account
+            </SwitchLink>
+          </span>
+        </p>
+      )}
     </form>
   )
 }

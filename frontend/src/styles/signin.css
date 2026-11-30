@@ -342,6 +342,27 @@
   opacity: 0.55;
 }
 
+/* The Google screen: a quiet line while the sign-in goes through, and a plain
+   note in place of the button when no client ID is set (local development). */
+.signin-google__status {
+  margin: 0;
+  font-size: 0.86rem;
+  text-align: center;
+  color: var(--ink-dim);
+}
+
+.signin-google__unset {
+  margin: 0;
+  padding: 0.85rem 1rem;
+  border-radius: 0.9rem;
+  background: var(--si-soft);
+  font-size: 0.92rem;
+  line-height: 1.5;
+  color: var(--ink);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
 .signin-google__failed,
 .signin-hint {
   margin: 0;

@@ -1,6 +1,6 @@
 import { useId, useRef } from 'react'
 import PhoneField from '../ui/PhoneField.jsx'
-import { CODE_LENGTH, errorFor, formatWait, sendLeft } from './flow.js'
+import { CODE_LENGTH, errorFor, formatWait, modeAllowed, sendLeft } from './flow.js'
 import { Heading, Message, SwitchLink, describedBy } from './parts.jsx'
 import { useStepFocus } from './useStepFocus.js'
 
@@ -105,10 +105,14 @@ export default function ChooseStep({ state, now, actions, titleId, headingLevel,
       <Message>{errorFor(state, null)}</Message>
 
       <div className="signin-switch">
-        <SwitchLink onClick={() => actions.mode('sign-in')}>Sign in with a password instead</SwitchLink>
-        <p>
-          New here? <SwitchLink onClick={() => actions.mode('sign-up')}>Create an account</SwitchLink>
-        </p>
+        {modeAllowed('sign-in', state.methods) && (
+          <SwitchLink onClick={() => actions.mode('sign-in')}>Sign in with a password instead</SwitchLink>
+        )}
+        {modeAllowed('sign-up', state.methods) && (
+          <p>
+            New here? <SwitchLink onClick={() => actions.mode('sign-up')}>Create an account</SwitchLink>
+          </p>
+        )}
       </div>
     </form>
   )

@@ -12,10 +12,15 @@ import {
  *
  * The script is fetched the first time a button is shown. While it loads, the
  * box keeps the button's height so nothing jumps when it arrives; if it cannot
- * load (a blocker, a dropped connection), a plain line says to use a code instead.
+ * load (a blocker, a dropped connection), a plain line says so (`failedText`).
  * There is no One Tap prompt: the customer chose to sign in, and chooses how.
  */
-export default function GoogleButton({ clientId, onCredential, disabled = false }) {
+export default function GoogleButton({
+  clientId,
+  onCredential,
+  disabled = false,
+  failedText = 'Google sign-in isn’t available right now. Use your email or phone below.',
+}) {
   const boxRef = useRef(null)
   const [failed, setFailed] = useState(false)
 
@@ -48,8 +53,8 @@ export default function GoogleButton({ clientId, onCredential, disabled = false 
 
   if (failed) {
     return (
-      <p className="signin-google__failed">
-        Google sign-in isn’t available right now. Use your email or phone below.
+      <p className="signin-google__failed" role="status">
+        {failedText}
       </p>
     )
   }

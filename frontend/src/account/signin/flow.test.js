@@ -14,6 +14,7 @@ import {
   SIGNUP,
   SIGNUP_CODES,
   TERMS,
+  WITH_GOOGLE,
   checkDestination,
   checkPassword,
   checkSignUp,
@@ -24,6 +25,7 @@ import {
   formatWait,
   identifierText,
   initialState,
+  modeAllowed,
   modeFromUrl,
   noAccountNote,
   parseIdentifier,
@@ -37,6 +39,7 @@ import {
   waitAnnouncement,
   waitKey,
 } from './flow.js'
+import { ALL_SIGN_IN_METHODS, SIGN_IN_METHODS } from './methods.js'
 
 const T0 = 1_700_000_000_000
 
@@ -1238,5 +1241,84 @@ describe('what the code steps say about an address with no account', () => {
     const reset = answer(forgot, { type: 'sent', resendAfter: 60 })
     assert.equal(reset.step, RESET)
     assert.match(noAccountNote(reset.sentTo), /No account\?/)
+  })
+})
+
+
+describe('the ways in offered (methods.js)', () => {
+  const GOOGLE_ONLY = ['google']
+  const URL_WORDS = ['', 'signup', 'code', 'forgot', 'nonsense', 'toString']
+
+  test('for now the shop offers Google alone', () => {
+    assert.deepEqual(SIGN_IN_METHODS, GOOGLE_ONLY)
+    assert.deepEqual(ALL_SIGN_IN_METHODS, ['google', 'password', 'code'])
+  })
+
+  test('with Google alone, the flow and every ?mode= open on the Google screen', () => {
+    assert.equal(initialState(undefined, GOOGLE_ONLY).step, WITH_GOOGLE)
+    for (const word of URL_WORDS) {
+      assert.equal(initialState(modeFromUrl(word), GOOGLE_ONLY).step, WITH_GOOGLE, word)
+    }
+    for (const mode of ['sign-in', 'code', 'sign-up', 'forgot']) {
+      assert.equal(initialState(mode, GOOGLE_ONLY).step, WITH_GOOGLE, mode)
+      assert.equal(modeAllowed(mode, GOOGLE_ONLY), false, mode)
+    }
+  })
+
+  test('with Google alone, no other way in can be switched to or used', () => {
+    const start = initialState('sign-in', GOOGLE_ONLY)
+    for (const to of ['sign-in', 'code', 'sign-up', 'forgot']) {
+      assert.equal(run(start, { type: 'mode', to }), start, to)
+    }
+    for (const event of [
+      { type: 'submit', now: T0 },
+      { type: 'login', now: T0 },
+      { type: 'send', now: T0 },
+      { type: 'create', now: T0 },
+      { type: 'verify' },
+      { type: 'reset' },
+    ]) {
+      assert.equal(run(start, event), start, event.type)
+    }
+  })
+
+  test('with Google alone, a new account agrees to the terms, and back or a refusal returns to Google', () => {
+    const asking = run(initialState('sign-up', GOOGLE_ONLY), { type: 'google', credential: 'jwt' })
+    assert.deepEqual(asking.pending.request, { call: 'google', credential: 'jwt', acceptTerms: false })
+
+    const terms = fail(asking, apiError(400, 'agree', { code: 'terms_required' }))
+    assert.equal(terms.step, TERMS)
+    assert.equal(run(terms, { type: 'change' }).step, WITH_GOOGLE)
+
+    const retry = run(terms, { type: 'agree', value: true }, { type: 'submit', now: T0 })
+    assert.deepEqual(retry.pending.request, { call: 'google', credential: 'jwt', acceptTerms: true })
+    assert.equal(signIn(retry).step, DONE)
+
+    const refused = fail(asking, apiError(503, 'Google sign-in isn’t set up.'))
+    assert.equal(refused.step, WITH_GOOGLE)
+    assert.equal(errorFor(refused, 'google'), 'Google sign-in isn’t set up.')
+  })
+
+  test('with every way in, the flow is exactly as it was', () => {
+    assert.deepEqual(initialState(undefined, ALL_SIGN_IN_METHODS), initialState())
+    assert.equal(initialState(undefined, ALL_SIGN_IN_METHODS).step, PASSWORD)
+    const expected = { '': PASSWORD, signup: SIGNUP, code: CHOOSE, forgot: FORGOT, nonsense: PASSWORD, toString: PASSWORD }
+    for (const word of URL_WORDS) {
+      assert.equal(initialState(modeFromUrl(word), ALL_SIGN_IN_METHODS).step, expected[word], word)
+    }
+    for (const mode of ['sign-in', 'code', 'sign-up', 'forgot']) assert.equal(modeAllowed(mode), true, mode)
+    const start = initialState()
+    assert.equal(run(start, { type: 'mode', to: 'code' }).step, CHOOSE)
+    assert.equal(run(start, { type: 'mode', to: 'sign-up' }).step, SIGNUP)
+    assert.equal(run(start, { type: 'mode', to: 'forgot' }).step, FORGOT)
+    assert.equal(run(start, { type: 'google', credential: 'jwt' }).pending.kind, 'google')
+  })
+
+  test('a code alone beside Google brings back only the code', () => {
+    const methods = ['google', 'code']
+    assert.equal(initialState('sign-in', methods).step, WITH_GOOGLE)
+    assert.equal(initialState('code', methods).step, CHOOSE)
+    assert.equal(initialState('sign-up', methods).step, WITH_GOOGLE)
+    assert.equal(run(initialState(undefined, methods), { type: 'mode', to: 'code' }).step, CHOOSE)
   })
 })

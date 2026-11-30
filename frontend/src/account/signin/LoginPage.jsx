@@ -14,7 +14,8 @@ import SignInFlow from './SignInFlow.jsx'
  * The same flow as the sheet. Already signed in, it goes straight on.
  * `?mode=signup` opens on making an account (the link in the email sent to an
  * address with no account), `?mode=code` on a code, `?mode=forgot` on a
- * forgotten password; anything else on signing in with a password.
+ * forgotten password; anything else on signing in with a password. While
+ * methods.js offers Google alone, every one of them opens on the Google screen.
  */
 export default function LoginPage() {
   const { status, user } = useSession()

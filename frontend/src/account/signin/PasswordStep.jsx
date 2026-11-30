@@ -1,6 +1,6 @@
 import { useId, useRef } from 'react'
 import GoogleButton from './GoogleButton.jsx'
-import { errorFor, formatWait, sendLeft } from './flow.js'
+import { errorFor, formatWait, modeAllowed, sendLeft } from './flow.js'
 import { Heading, Message, PasswordField, SwitchLink, describedBy } from './parts.jsx'
 import { useStepFocus } from './useStepFocus.js'
 
@@ -46,7 +46,7 @@ export default function PasswordStep({ state, now, actions, titleId, headingLeve
         <p className="signin-lede">To keep your addresses and follow your orders.</p>
       )}
 
-      {googleClientId && (
+      {googleClientId && state.methods.includes('google') && (
         <>
           <GoogleButton clientId={googleClientId} onCredential={actions.google} disabled={busy} />
           <Message tone="error">{errorFor(state, 'google')}</Message>
@@ -84,9 +84,11 @@ export default function PasswordStep({ state, now, actions, titleId, headingLeve
           <label className="signin-label" htmlFor={passwordId}>
             Password
           </label>
-          <SwitchLink onClick={() => actions.mode('forgot')} disabled={busy}>
-            Forgot password?
-          </SwitchLink>
+          {modeAllowed('forgot', state.methods) && (
+            <SwitchLink onClick={() => actions.mode('forgot')} disabled={busy}>
+              Forgot password?
+            </SwitchLink>
+          )}
         </div>
         <PasswordField
           ref={passwordRef}
@@ -109,15 +111,19 @@ export default function PasswordStep({ state, now, actions, titleId, headingLeve
       <Message>{errorFor(state, null)}</Message>
 
       <div className="signin-switch">
-        <SwitchLink onClick={() => actions.mode('code')} disabled={busy}>
-          Sign in with a code instead
-        </SwitchLink>
-        <p>
-          New here?{' '}
-          <SwitchLink onClick={() => actions.mode('sign-up')} disabled={busy}>
-            Create an account
+        {modeAllowed('code', state.methods) && (
+          <SwitchLink onClick={() => actions.mode('code')} disabled={busy}>
+            Sign in with a code instead
           </SwitchLink>
-        </p>
+        )}
+        {modeAllowed('sign-up', state.methods) && (
+          <p>
+            New here?{' '}
+            <SwitchLink onClick={() => actions.mode('sign-up')} disabled={busy}>
+              Create an account
+            </SwitchLink>
+          </p>
+        )}
       </div>
     </form>
   )

@@ -263,6 +263,7 @@ Real senders are built: Resend for email, WhatsApp Cloud API and MSG91 for phone
 
 **M2 — Accounts (frontend)**
 - [x] Sign-in sheet: Continue with Google, or email / phone with a code
+- [x] For now Google only: one "Sign in or create an account" screen; the password, code, sign-up and reset steps stay built and tested, switched by `SIGN_IN_METHODS` in `frontend/src/account/signin/methods.js`. The mobile number is to be proved with a code at order time.
 - [x] `/account`: name, email, phone (with verify), addresses (door no., building, street, landmark, city, state, pincode)
 - [x] Content security policy allows Google's sign-in script; the account code is in its own lazy chunk
 

@@ -9,6 +9,7 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { resetPassword, sendCode, signInWithGoogle, signInWithPassword, signUp, verifySignInCode } from '../accountApi.js'
 import { DONE, clockUntil, initialState, reduce } from './flow.js'
+import { SIGN_IN_METHODS } from './methods.js'
 
 /**
  * Both sign-up codes at once. Each answer is kept, refused or not, so the flow
@@ -75,11 +76,12 @@ function useClock(until) {
 
 /**
  * `onSignedIn(user)` is called once, when the flow reaches its end. `mode` is
- * the way in to start on (one of flow.js's MODES), read once, at the start.
+ * the way in to start on (one of flow.js's MODES), read once, at the start, as
+ * are `methods`, the ways in offered (methods.js).
  * Returns the state, the current time (for countdowns), and the actions.
  */
-export function useSignInFlow({ onSignedIn, mode } = {}) {
-  const [state, dispatch] = useReducer(reduce, mode, initialState)
+export function useSignInFlow({ onSignedIn, mode, methods = SIGN_IN_METHODS } = {}) {
+  const [state, dispatch] = useReducer(reduce, mode, (first) => initialState(first, methods))
   const now = useClock(clockUntil(state))
 
   // Each request is made exactly once, even if React runs this effect twice.

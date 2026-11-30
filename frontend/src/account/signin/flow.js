@@ -20,12 +20,17 @@
  * signup-codes → signup, terms → password). A code never makes an account: only
  * sign-up does, once both the email and the mobile have been proved.
  *
+ * Which of these are offered is `methods` (methods.js). Without 'password' the
+ * flow opens on one Google screen instead (with-google ──google──▶ terms ──▶
+ * done), and a mode whose method is missing lands there too.
+ *
  * A request in flight is `pending`, numbered from `seq`. An answer carries that
  * number, and one that no longer matches (the customer pressed "change" or
  * switched mode while it was on its way) is ignored, so a late reply can never
  * drag them back a step.
  */
 import { cleanIndianMobile, isIndianMobile } from '../ui/phoneDigits.js'
+import { ALL_SIGN_IN_METHODS } from './methods.js'
 
 /** Digits in a code. The server's OTP_LENGTH defaults to the same. */
 export const CODE_LENGTH = 6
@@ -35,6 +40,7 @@ export const PASSWORD_MIN = 8
 export const PASSWORD_MAX_BYTES = 72
 export const NAME_MAX = 120
 
+export const WITH_GOOGLE = 'with-google'
 export const PASSWORD = 'password'
 export const CHOOSE = 'choose'
 export const CODE = 'code'
@@ -47,6 +53,22 @@ export const DONE = 'done'
 
 /** What a 'mode' event can switch to, and the step each one starts on. */
 export const MODES = { 'sign-in': PASSWORD, code: CHOOSE, 'sign-up': SIGNUP, forgot: FORGOT }
+
+/** The methods (methods.js) each mode needs: making an account and resetting send codes too. */
+const MODE_NEEDS = {
+  'sign-in': ['password'],
+  code: ['code'],
+  'sign-up': ['password', 'code'],
+  forgot: ['password', 'code'],
+}
+
+/** Whether `mode` can be switched to with these methods. */
+export function modeAllowed(mode, methods = ALL_SIGN_IN_METHODS) {
+  return Object.hasOwn(MODES, mode) && MODE_NEEDS[mode].every((method) => methods.includes(method))
+}
+
+/** Where a flow starts, and comes back to: signing in with a password, or the one Google screen. */
+const homeStep = (methods) => (methods.includes('password') ? PASSWORD : WITH_GOOGLE)
 
 /**
  * The /login page's `?mode=` words, and the mode each opens on. `signup` is in
@@ -98,11 +120,14 @@ const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 /**
  * A fresh flow, as the sheet or the page first shows it: signing in with a
  * password, or the first step of `mode` (one of MODES) when the page's address
- * asks for another.
+ * asks for another. `methods` are the ways in offered (methods.js); a mode they
+ * do not cover opens on the home step, the Google screen when there is no
+ * password sign-in.
  */
-export function initialState(mode = 'sign-in') {
+export function initialState(mode = 'sign-in', methods = ALL_SIGN_IN_METHODS) {
   return {
-    step: Object.hasOwn(MODES, mode) ? MODES[mode] : PASSWORD,
+    step: modeAllowed(mode, methods) ? MODES[mode] : homeStep(methods),
+    methods,
     // Sign in and forgot password: an email or a mobile number, as typed.
     identifier: '',
     // The password being typed: to sign in, for a new account, or a new one after a reset.
@@ -451,7 +476,7 @@ function prefill(state, text) {
  * never travels: one typed to sign in is not one to make an account with.
  */
 function switchMode(state, to, identifier) {
-  const step = Object.hasOwn(MODES, to) ? MODES[to] : null
+  const step = modeAllowed(to, state.methods) ? MODES[to] : null
   if (!step || signingIn(state)) return state
   const carried = String(identifier ?? carriedIdentifier(state) ?? '').trim()
   const next = {
@@ -481,7 +506,7 @@ function change(state) {
       // The codes already sent still work if the details stay the same.
       return { ...state, ...back, step: SIGNUP }
     case TERMS:
-      return { ...state, ...back, step: PASSWORD, via: null, credential: null, agreed: false }
+      return { ...state, ...back, step: homeStep(state.methods), via: null, credential: null, agreed: false }
     default:
       return state
   }
@@ -623,7 +648,8 @@ function typeSignupCode(state, channel, value) {
 /* Google, and its terms */
 
 function google(state, credential) {
-  if (state.step !== PASSWORD || state.pending || !credential) return state
+  if ((state.step !== PASSWORD && state.step !== WITH_GOOGLE) || state.pending || !credential) return state
+  if (!state.methods.includes('google')) return state
   return start(state, 'google', { call: 'google', credential, acceptTerms: false }, { credential })
 }
 
@@ -739,7 +765,7 @@ function failed(state, { id, error, now }) {
         return { ...settled, step: TERMS, via: 'google', error: null, notice: '' }
       }
       // Google said no, or its credential is too old to send again: back to the start.
-      return at('google', { step: PASSWORD, via: null, credential: null, agreed: false })
+      return at('google', { step: homeStep(state.methods), via: null, credential: null, agreed: false })
 
     case 'send':
     case 'resend':
