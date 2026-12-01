@@ -321,6 +321,19 @@ export function deletePlant(slug) {
   return request(`/plants/${encodeURIComponent(slug)}`, { method: 'DELETE', auth: true })
 }
 
+/** A plant's pot sizes as last saved, for the dashboard's plant form. */
+export const getPlantSizes = (slug) => request(`/plants/${encodeURIComponent(slug)}/variants?fresh=1`)
+
+/** Replace a plant's pot sizes with `data.variants`, in order; returns them as saved. */
+export function savePlantSizes(slug, data) {
+  forgetPlant(slug)
+  return request(`/plants/${encodeURIComponent(slug)}/variants`, {
+    method: 'PUT',
+    body: body(data),
+    auth: true,
+  })
+}
+
 /** Save the contact details. All five are sent every time; returns what was saved. */
 export const saveSettings = (data) =>
   request('/settings', { method: 'PUT', body: body(data), auth: true })

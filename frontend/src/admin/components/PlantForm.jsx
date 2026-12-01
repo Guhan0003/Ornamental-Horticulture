@@ -12,23 +12,54 @@ import ChipsInput from './ChipsInput.jsx'
 import DeepDiveEditor from './DeepDiveEditor.jsx'
 import LightLevels from './LightLevels.jsx'
 import PhotosField from './PhotosField.jsx'
+import SizesField from './SizesField.jsx'
+import {
+  makeDefault,
+  plantPricesFromApi,
+  serverSizeErrors,
+  sizesFromApi,
+  sizesSignature,
+  toSizesPayload,
+  validateSizes,
+} from '../sizes.js'
 
 /**
  * Add and edit share this form. Its sections follow the plant page from top
  * to bottom, so what you fill in here is what a visitor reads, in that order.
  *
  * `onSave(payload)` should resolve with the saved plant, or throw.
+ *
+ * Pot sizes (editing an existing plant only): `initialSizes` is the list from
+ * GET /plants/{slug}/variants, or null when it could not be read
+ * (`sizesLoadError` says why), and `onSaveSizes(payload)` replaces the list. The
+ * sizes are only sent when something about them changed, so a plant saved
+ * without touching them is saved exactly as it was before sizes existed.
  */
-export default function PlantForm({ initial, isNew, onSave, footer }) {
+export default function PlantForm({
+  initial,
+  isNew,
+  onSave,
+  footer,
+  initialSizes = null,
+  sizesLoadError = null,
+  onSaveSizes,
+}) {
   const [plant, setPlant] = useState(initial)
   const [baseline, setBaseline] = useState(() => JSON.stringify(initial))
+  const [sizes, setSizes] = useState(() => (initialSizes && !isNew ? sizesFromApi(initialSizes) : null))
+  const [sizesBaseline, setSizesBaseline] = useState(() => sizesSignature(sizes))
   const [slugTouched, setSlugTouched] = useState(!isNew)
   const [errors, setErrors] = useState({})
   const [serverError, setServerError] = useState(null)
   const [saving, setSaving] = useState(false)
   const [savedAt, setSavedAt] = useState(null)
 
-  const dirty = useMemo(() => JSON.stringify(plant) !== baseline, [plant, baseline])
+  const plantDirty = useMemo(() => JSON.stringify(plant) !== baseline, [plant, baseline])
+  const sizesDirty = useMemo(
+    () => sizes !== null && sizesSignature(sizes) !== sizesBaseline,
+    [sizes, sizesBaseline],
+  )
+  const dirty = plantDirty || sizesDirty
 
   // Warn before closing the tab with unsaved work.
   useEffect(() => {
@@ -54,6 +85,14 @@ export default function PlantForm({ initial, isNew, onSave, footer }) {
 
   const { profile } = plant
 
+  // Another size becomes the default: its prices move into the plant's fields
+  // above, and the old default keeps the prices it had.
+  function chooseDefault(key) {
+    const { sizes: next, plantPatch } = makeDefault(sizes, key, plant)
+    setSizes(next)
+    set(plantPatch)
+  }
+
   function setName(common_name) {
     set({ common_name, ...(isNew && !slugTouched ? { slug: slugify(common_name) } : {}) })
   }
@@ -62,7 +101,7 @@ export default function PlantForm({ initial, isNew, onSave, footer }) {
     event.preventDefault()
     setServerError(null)
 
-    const found = validate(plant, isNew)
+    const found = { ...validate(plant, isNew), ...(sizes ? validateSizes(sizes) : {}) }
     setErrors(found)
     if (Object.keys(found).length) {
       requestAnimationFrame(() =>
@@ -74,16 +113,50 @@ export default function PlantForm({ initial, isNew, onSave, footer }) {
     }
 
     setSaving(true)
+    let current = plant
+    let sizesSaved = false
     try {
-      const saved = await onSave(toPayload(plant, isNew))
-      if (saved) {
-        const next = { ...plant, ...pickEditable(saved) }
-        setPlant(next)
-        setBaseline(JSON.stringify(next))
+      // The sizes go first, and only when they changed. If they are refused,
+      // nothing at all has been saved and everything stays on screen to fix.
+      // If they are saved and the plant then is not, the plant's price fields
+      // already show what the sizes save made them (the default's).
+      if (sizesDirty) {
+        let savedSizes
+        try {
+          savedSizes = await onSaveSizes(toSizesPayload(sizes, plant))
+        } catch (err) {
+          setErrors(serverSizeErrors(err.message, sizes))
+          setServerError(`Nothing was saved. The pot sizes were refused: ${err.message}`)
+          return
+        }
+        sizesSaved = true
+        const list = sizesFromApi(savedSizes)
+        setSizes(list)
+        setSizesBaseline(sizesSignature(list))
+        current = { ...plant, ...plantPricesFromApi(savedSizes) }
+        setPlant(current)
+        // Nothing else about the plant changed: the sizes save has already
+        // written its price, so there is nothing left to send.
+        if (!plantDirty) setBaseline(JSON.stringify(current))
+      }
+
+      if (plantDirty || isNew) {
+        const saved = await onSave(toPayload(current, isNew))
+        if (saved) {
+          const next = { ...current, ...pickEditable(saved) }
+          setPlant(next)
+          setBaseline(JSON.stringify(next))
+          setSavedAt(new Date())
+        }
+      } else if (sizesSaved) {
         setSavedAt(new Date())
       }
     } catch (err) {
-      setServerError(err.message)
+      setServerError(
+        sizesSaved
+          ? `The pot sizes were saved, but the rest of the plant was not: ${err.message}`
+          : err.message,
+      )
     } finally {
       setSaving(false)
     }
@@ -181,6 +254,13 @@ export default function PlantForm({ initial, isNew, onSave, footer }) {
         title="Price & availability"
         hint="Shown right under the name. With no price, the page says “Ask for the price”."
       >
+        {sizes && sizes.length > 1 && (
+          <p className="sizes-default-note">
+            Sold in {sizes.length} sizes. These fields are the price of the default size,{' '}
+            <strong>{defaultName(sizes)}</strong>: the one the shop shows first. The other sizes
+            are priced below.
+          </p>
+        )}
         <div className="form-grid">
           <label className="field">
             <span>Price</span>
@@ -255,6 +335,16 @@ export default function PlantForm({ initial, isNew, onSave, footer }) {
             up, moves the plant to the end of the shop, and offers “Ask when it’s back”.
           </small>
         </div>
+
+        <SizesField
+          sizes={sizes}
+          plant={plant}
+          onChange={setSizes}
+          onMakeDefault={chooseDefault}
+          errors={errors}
+          isNew={isNew}
+          loadError={sizesLoadError}
+        />
       </FormSection>
 
       {/* 4 ─ Quick profile */}
@@ -416,6 +506,11 @@ function FormSection({ number, title, hint, children }) {
       <div className="form-section__body">{children}</div>
     </section>
   )
+}
+
+function defaultName(sizes) {
+  const index = sizes.findIndex((size) => size.is_default)
+  return sizes[index]?.label.trim() || `size ${index + 1}`
 }
 
 const isBlankPoint = (point) => !point.title.trim() && !point.body.trim()

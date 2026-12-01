@@ -11,18 +11,30 @@ export default function EditPlant() {
   const justCreated = Boolean(location.state?.created)
 
   const [plant, setPlant] = useState(null)
+  const [sizes, setSizes] = useState(null)
   const [error, setError] = useState(null)
   const [deleting, setDeleting] = useState(false)
 
   useEffect(() => {
     let cancelled = false
     setPlant(null)
+    setSizes(null)
     setError(null)
     // Fresh: the editor must work on what was last saved, not a copy the shop is
     // shown for a minute.
-    api
-      .getPlant(slug, { fresh: true })
-      .then((data) => !cancelled && setPlant(data))
+    const loadPlant = api.getPlant(slug, { fresh: true })
+    // The pot sizes come separately. If they cannot be read, the plant can still
+    // be edited exactly as before, and its sizes are left as they are.
+    const loadSizes = api.getPlantSizes(slug).then(
+      (list) => ({ list }),
+      (e) => ({ error: e.message }),
+    )
+    Promise.all([loadPlant, loadSizes])
+      .then(([data, sized]) => {
+        if (cancelled) return
+        setSizes(sized)
+        setPlant(data)
+      })
       .catch((e) => !cancelled && setError(e.status === 404 ? 'There is no plant at this address.' : e.message))
     return () => {
       cancelled = true
@@ -78,6 +90,9 @@ export default function EditPlant() {
         initial={pickEditable(plant)}
         isNew={false}
         onSave={(payload) => api.updatePlant(slug, payload)}
+        initialSizes={sizes.list ?? null}
+        sizesLoadError={sizes.error ?? null}
+        onSaveSizes={(payload) => api.savePlantSizes(slug, payload)}
         footer={
           <button type="button" className="btn btn--danger" onClick={remove} disabled={deleting}>
             {deleting ? 'Deleting…' : 'Delete plant'}

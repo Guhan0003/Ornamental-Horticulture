@@ -1165,7 +1165,139 @@
   color: var(--accent);
 }
 
+/* pot sizes — at the foot of "Price & availability" */
+
+.sizes-note,
+.sizes-one p,
+.sizes-default-note {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  color: var(--ink-dim);
+}
+
+.sizes-one {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px dashed var(--line);
+  border-radius: 0.8rem;
+}
+
+.sizes-one strong,
+.sizes-default-note strong {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.sizes-one__actions,
+.sizes__foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.sizes-default-note {
+  padding: 0.7rem 0.9rem;
+  border: 1px solid rgba(127, 214, 162, 0.35);
+  border-radius: 0.6rem;
+  background: rgba(127, 214, 162, 0.08);
+}
+
+.sizes__hint {
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--ink-dim);
+}
+
+.sizes__list {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.size-card {
+  display: grid;
+  gap: 0.8rem;
+  min-width: 0;
+  padding: 0.9rem 1rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.8rem;
+  background: var(--panel-2);
+  animation: rise 0.35s ease both;
+}
+
+.size-card.is-default {
+  border-color: rgba(127, 214, 162, 0.45);
+}
+
+.size-card__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.size-card__number {
+  display: grid;
+  place-items: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  font-size: 0.78rem;
+  color: var(--ink-dim);
+}
+
+.size-card__badge {
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  background: rgba(127, 214, 162, 0.15);
+  color: var(--accent);
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+.size-card__actions {
+  display: flex;
+  gap: 0.3rem;
+  margin-left: auto;
+}
+
+.size-card__price {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0;
+  font-size: 0.92rem;
+  color: var(--ink);
+}
+
+.size-card__price small {
+  font-size: 0.78rem;
+  color: var(--ink-dim);
+}
+
+.sizes .field > label:first-child {
+  font-size: 0.78rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+}
+
 @media (max-width: 34rem) {
+  .size-card {
+    padding: 0.8rem;
+  }
+
+  .sizes.subgroup {
+    padding-inline: 0.7rem;
+  }
+
   .admin__body {
     padding-inline: 0.75rem;
   }
