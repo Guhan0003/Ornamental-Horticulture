@@ -18,3 +18,9 @@ export function safeNext(next, fallback) {
 
 /** "Your account — StomatalWorld": every account page's window title. */
 export const pageTitle = (title) => `${title} — StomatalWorld`
+
+/**
+ * Whether this is the full-page sign-in. `/login/` counts too: the host answers
+ * /login with a redirect to /login/, its folder in the built site.
+ */
+export const isLoginPage = (pathname) => /^\/login\/?$/.test(String(pathname ?? ''))

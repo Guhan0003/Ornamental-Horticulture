@@ -3,6 +3,7 @@ import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import AccountButton from './AccountButton.jsx'
 import { restoreSession } from './accountApi.js'
+import { isLoginPage } from './model/navigation.js'
 import { closeSignIn, useSession } from './session.js'
 import { useNotice } from './signin/notice.js'
 
@@ -51,7 +52,7 @@ export default function AccountShell() {
   if (pathname.startsWith('/admin')) return null
 
   // /login is the sign-in itself; a button to open it there would only repeat it.
-  const onLogin = pathname === '/login'
+  const onLogin = isLoginPage(pathname)
 
   return (
     <>
