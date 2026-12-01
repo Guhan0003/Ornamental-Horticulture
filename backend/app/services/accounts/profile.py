@@ -25,15 +25,17 @@ def _now() -> datetime:
 def missing(db: Session, user: User) -> list[str]:
     """
     What still stands between this customer and a first order, in the order the
-    account page asks for it. A courier needs a name, a phone that answers and an
-    address; the order confirmation needs an email that arrives. Email and phone
-    count only once proved with a code.
+    account page asks for it: a name, a mobile proved with a code, and a delivery
+    address. The courier needs all three, and rings the mobile on the day.
+
+    An email is not on the list. A customer may start with Google, an email or a
+    mobile, and the mobile is the one contact an order cannot do without. When
+    they also have a verified email, order confirmations are sent to it; either
+    way every order is on their account page.
     """
     gaps = []
     if not user.name.strip():
         gaps.append("name")
-    if not (user.email and user.email_verified_at):
-        gaps.append("email")
     if not (user.phone_e164 and user.phone_verified_at):
         gaps.append("phone")
     if addresses.count_live(db, user) == 0:
@@ -51,6 +53,8 @@ def ensure_can_order(db: Session, user: User) -> None:
     same rule as the account page's "Before your first order" checklist, so the
     two can never disagree. A proved mobile comes first, because the courier
     rings it; it is a 409 with `phone_required` the shop can send them on from.
+    A verified email is not needed: confirmations go to one when there is one,
+    and the order is always on the account page.
     """
     gaps = missing(db, user)
     if not gaps:

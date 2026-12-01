@@ -5,6 +5,10 @@
  * profile.py) and in which order; this only says how each gap is put to the
  * customer and where on the site it is fixed. A gap the server adds later that
  * this file doesn't know is left out rather than shown without words.
+ *
+ * An email is not on it: to order, only a verified mobile is needed (the courier
+ * rings it). An email is optional; confirmations go to it once it is verified,
+ * and every order is on the account page either way.
  */
 
 /** The overview's sections each item links to. AccountOverview gives them these ids. */
@@ -25,11 +29,6 @@ const ITEMS = {
     title: 'Add your name',
     why: 'So the courier knows who the plants are for.',
     href: `#${SECTION_IDS.name}`,
-  },
-  email: {
-    title: 'Add and verify your email',
-    why: 'Your order confirmation and receipt go there.',
-    href: `#${SECTION_IDS.email}`,
   },
   phone: {
     // Required to order (profile.ensure_can_order on the server), whichever way
@@ -64,9 +63,10 @@ export function checklist(profile) {
 }
 
 /**
- * The email or phone a checklist item is about, or null. Following one of these
- * opens that contact's add-and-verify box (ContactSection listens for
- * OPEN_CONTACT_EVENT), and so does arriving at /account with its #anchor.
+ * The email or phone a checklist item (or a link elsewhere) is about, or null.
+ * Following one of these opens that contact's add-and-verify box (ContactSection
+ * listens for OPEN_CONTACT_EVENT), and so does arriving at /account with its #anchor.
+ * The checklist itself only ever asks for the phone.
  */
 export const contactChannel = (key) => (key === 'email' || key === 'phone' ? key : null)
 

@@ -31,7 +31,8 @@ export function validateName(text) {
  *
  * `{value, shown, verified, action}`: `shown` is the value laid out for reading,
  * and `action` the button's word: "Add" when there is none, "Verify" when there
- * is one not yet proved (it doesn't count towards a first order until it is), and
+ * is one not yet proved (a mobile doesn't count towards a first order until it is,
+ * and order emails go only to a proved email), and
  * "Change" otherwise.
  */
 export function contactStatus(profile, channel) {

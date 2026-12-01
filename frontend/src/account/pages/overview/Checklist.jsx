@@ -21,8 +21,8 @@ export default function Checklist({ profile }) {
         {list.items.map((item) => (
           <li key={item.key}>
             {/* A section on this page is a plain anchor, so the browser scrolls to
-                it and moves focus there; another page is a route. An email or
-                phone item also opens that contact's add-and-verify box. */}
+                it and moves focus there; another page is a route. The phone
+                item also opens its add-and-verify box. */}
             {isSameSection(item.href) ? (
               <a className="acct-checklist__link" href={item.href} onClick={() => openContact(item.key)}>
                 <ItemText item={item} />

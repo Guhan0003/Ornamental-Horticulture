@@ -24,10 +24,10 @@ test('the ready flag wins even if a stale list says otherwise', () => {
 })
 
 test('the items follow the server\'s order, each saying why and where', () => {
-  const list = checklist(profile(['email', 'phone', 'address']))
+  const list = checklist(profile(['phone', 'address']))
   assert.deepEqual(
     list.items.map((item) => item.key),
-    ['email', 'phone', 'address'],
+    ['phone', 'address'],
   )
   for (const item of list.items) {
     assert.ok(item.title, item.key)
@@ -35,18 +35,32 @@ test('the items follow the server\'s order, each saying why and where', () => {
     assert.ok(item.href, item.key)
   }
   assert.equal(list.done, 1)
-  assert.equal(list.total, 4)
+  assert.equal(list.total, 3)
 })
 
-test('name, email and phone link to their sections; the address to the form, and back', () => {
-  const { items } = checklist(profile(['name', 'email', 'phone', 'address']))
+test('an email is not asked for: only a verified mobile is needed to order', () => {
+  assert.deepEqual([...STEPS], ['name', 'phone', 'address'])
+  // An older server that still lists email: the row is left out, the rest stays.
+  const list = checklist(profile(['email', 'phone']))
+  assert.deepEqual(list.items.map((item) => item.key), ['phone'])
+})
+
+test('mobile-only with an address is ready; email-only or Google-only is asked for the mobile', () => {
+  // What the server sends for each (profile.missing): no email step in any of them.
+  assert.equal(checklist(profile([])), null)
+  const emailOnly = checklist(profile(['phone']))
+  assert.deepEqual(emailOnly.items.map((item) => item.key), ['phone'])
+  assert.equal(emailOnly.done, 2)
+})
+
+test('name and phone link to their sections; the address to the form, and back', () => {
+  const { items } = checklist(profile(['name', 'phone', 'address']))
   const href = Object.fromEntries(items.map((item) => [item.key, item.href]))
   assert.equal(href.name, `#${SECTION_IDS.name}`)
-  assert.equal(href.email, `#${SECTION_IDS.email}`)
   assert.equal(href.phone, `#${SECTION_IDS.phone}`)
   assert.equal(href.address, FIRST_ADDRESS_HREF)
   assert.equal(FIRST_ADDRESS_HREF, '/account/addresses/new?next=%2Faccount')
-  assert.ok(isSameSection(href.email))
+  assert.ok(isSameSection(href.phone))
   assert.equal(isSameSection(href.address), false)
 })
 
@@ -68,8 +82,8 @@ test('the email and phone items open their own add-and-verify box', () => {
 })
 
 test('a gap the page has no words for is left out, and repeats are dropped', () => {
-  const list = checklist({ ready_to_order: false, missing: ['email', 'shoe_size', 'email'] })
-  assert.deepEqual(list.items.map((item) => item.key), ['email'])
+  const list = checklist({ ready_to_order: false, missing: ['phone', 'shoe_size', 'phone'] })
+  assert.deepEqual(list.items.map((item) => item.key), ['phone'])
 })
 
 test('not ready, but nothing nameable: no empty checklist', () => {

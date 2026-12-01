@@ -121,13 +121,12 @@ def test_missing_fills_in_until_ready_to_order(account_client, make_customer, db
     user, headers = make_customer(name="", email="asha@example.com", email_verified_at=None)
 
     body = account_client.get(ME, headers=headers).json()
-    assert body["missing"] == ["name", "email", "phone", "address"]
+    # An unverified email is not a gap: only the mobile has to be proved.
+    assert body["missing"] == ["name", "phone", "address"]
     assert body["ready_to_order"] is False
     assert body["email_verified"] is False
 
     account_client.patch(ME, headers=headers, json={"name": "Asha Raman"})
-    user.email_verified_at = _now()
-    db_session.commit()
     assert account_client.get(ME, headers=headers).json()["missing"] == ["phone", "address"]
 
     # An unverified phone still counts as missing.
@@ -142,6 +141,20 @@ def test_missing_fills_in_until_ready_to_order(account_client, make_customer, db
         "/api/v1/account/addresses", headers=headers, json=ADDRESS
     ).status_code == 201
     body = account_client.get(ME, headers=headers).json()
+    assert body["missing"] == []
+    assert body["ready_to_order"] is True
+    # Ready to order with the email still unproved.
+    assert body["email_verified"] is False
+
+
+def test_a_mobile_only_customer_with_an_address_is_ready(account_client, make_customer):
+    _, headers = make_customer(phone_e164="+919876543210")
+    assert account_client.get(ME, headers=headers).json()["missing"] == ["address"]
+    assert account_client.post(
+        "/api/v1/account/addresses", headers=headers, json=ADDRESS
+    ).status_code == 201
+    body = account_client.get(ME, headers=headers).json()
+    assert body["email"] is None
     assert body["missing"] == []
     assert body["ready_to_order"] is True
 
@@ -471,3 +484,41 @@ def test_a_customer_who_signed_up_by_email_is_asked_for_the_mobile(make_customer
     with pytest.raises(HTTPException) as refused:
         profile.ensure_can_order(db_session, user)
     assert refused.value.detail["code"] == "phone_required"
+    # Even with everything else in place: a proved email does not stand in for the mobile.
+    db_session.add(Address(user_id=user.id, **{**ADDRESS, "recipient_phone": "+919876543210"}))
+    db_session.commit()
+    with pytest.raises(HTTPException) as refused:
+        profile.ensure_can_order(db_session, user)
+    assert refused.value.status_code == 409
+    assert refused.value.detail["code"] == "phone_required"
+    assert refused.value.detail["missing"] == ["phone"]
+
+
+def test_a_google_customer_is_asked_for_the_mobile(make_customer, db_session):
+    """Google proves the email, never a mobile, so a Google sign-up still needs one."""
+    import pytest
+    from fastapi import HTTPException
+
+    from app.services.accounts import profile
+
+    user, _ = make_customer(email="asha@gmail.com", avatar_url="https://example.com/a.png")
+    _add_identity(db_session, user)
+    db_session.add(Address(user_id=user.id, **{**ADDRESS, "recipient_phone": "+919876543210"}))
+    db_session.commit()
+    with pytest.raises(HTTPException) as refused:
+        profile.ensure_can_order(db_session, user)
+    assert refused.value.status_code == 409
+    assert refused.value.detail["code"] == "phone_required"
+    assert refused.value.detail["message"] == "Add and verify your mobile number to place an order."
+    assert refused.value.detail["missing"] == ["phone"]
+
+
+def test_a_mobile_only_customer_can_order(make_customer, db_session):
+    from app.services.accounts import profile
+
+    user, _ = make_customer(phone_e164="+919876543210")
+    db_session.add(Address(user_id=user.id, **{**ADDRESS, "recipient_phone": "+919876543210"}))
+    db_session.commit()
+    assert user.email is None
+    assert profile.missing(db_session, user) == []
+    profile.ensure_can_order(db_session, user)

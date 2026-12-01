@@ -10,7 +10,9 @@ from app.schemas.common import Text
 # (/account/auth/verify/*), so a stolen session cannot quietly move an account
 # to someone else's address.
 
-Missing = Literal["name", "email", "phone", "address"]
+# What a first order still needs. No email: only a verified mobile is required
+# to order (profile.missing says why).
+Missing = Literal["name", "phone", "address"]
 
 
 class ProfileRead(BaseModel):

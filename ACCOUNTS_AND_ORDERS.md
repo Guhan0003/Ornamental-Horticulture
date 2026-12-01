@@ -82,9 +82,9 @@ one resend per 60 seconds, plus limits per destination and per IP per hour, coun
 the database, for the same reason `login_attempts` is: a restart of the API must not wipe the count.
 The "send code" answer is the same whether or not an account exists.
 
-**Phone is required before the first order**, because couriers need it. Email is
-required too, for receipts. Whichever one the customer signs in with, the other is asked
-for and verified once.
+**An order needs a verified mobile only**, because the courier rings it. A verified
+email is optional: when there is one, order confirmations go to it, and every order is on
+the account page either way.
 
 **The shop's content security policy must allow Google's button:**
 `https://accounts.google.com/gsi/client` in `script-src`, `frame-src` and `style-src`.
