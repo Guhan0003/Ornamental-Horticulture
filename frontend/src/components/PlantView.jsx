@@ -8,7 +8,6 @@ import Leaf from './Leaf.jsx'
 import { PlantAdd } from '../cart/CartButtons.jsx'
 import SaveButton from '../cart/SaveButton.jsx'
 import { inSize, useSizes } from '../cart/useSizes.js'
-import PhotoLine from './PhotoLine.jsx'
 import { imageSrc, prefetchPlant, recordTap, recordView } from '../lib/api.js'
 import {
   availabilityLabel,
@@ -168,16 +167,6 @@ export default function PlantView({ plant }) {
         </section>
 
         {plant.related?.length > 0 && <AlsoLike plants={plant.related} />}
-
-        <footer className="pl-footer" data-reveal>
-          <Leaf className="pl-footer__leaf" />
-          <span>StomatalWorld</span>
-          <span className="pl-footer__sub">Live plants, ready to take home</span>
-          <PhotoLine
-            className="pl-footer__photos"
-            action={realPhotoAction(plant, `${window.location.origin}/${plant.slug}`)}
-          />
-        </footer>
       </main>
 
       <BuyBar plant={shown} shown={pastBuy} pincode={pincode} />
