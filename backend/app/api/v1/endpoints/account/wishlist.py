@@ -4,7 +4,7 @@ from fastapi import APIRouter, Response, status
 
 from app.api.deps import CurrentCustomer, DbSession
 from app.api.v1.endpoints.account.private import PrivateRoute
-from app.schemas.cart import WishlistItemRead
+from app.schemas.cart import WishlistItemRead, WishlistMerge, WishlistMergeRead
 from app.services import wishlist
 
 router = APIRouter(route_class=PrivateRoute)
@@ -14,6 +14,16 @@ router = APIRouter(route_class=PrivateRoute)
 def list_saved(db: DbSession, user: CurrentCustomer):
     """Newest first, each with the plant's price and availability now."""
     return wishlist.list_saved(db, user)
+
+
+@router.post("/merge", response_model=WishlistMergeRead)
+def merge_saved(data: WishlistMerge, db: DbSession, user: CurrentCustomer):
+    """
+    Add the plants saved on the phone to the account's list, at sign-in:
+    `{slugs: [...]}`, newest first, at most 100. Safe to repeat: a plant already
+    saved keeps its place. Anything that could not be saved is listed in `skipped`.
+    """
+    return wishlist.merge(db, user, data.slugs)
 
 
 @router.put("/{slug}", response_model=WishlistItemRead)

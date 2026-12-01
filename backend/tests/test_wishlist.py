@@ -125,3 +125,78 @@ def test_deleting_the_account_empties_the_wishlist(plants, asha, db_session):
     delete_account(db_session, db_session.scalar(select(User).where(User.email == "asha@example.com")))
 
     assert db_session.scalars(select(WishlistItem)).all() == []
+
+
+# ---------------------------------------------------------------- the merge at sign-in
+
+
+def merge(client, headers, slugs):
+    return client.post(f"{WISHLIST}/merge", headers=headers, json={"slugs": slugs})
+
+
+def test_the_phones_saved_plants_land_on_the_account_in_the_phones_order(plants, asha):
+    response = merge(plants, asha, ["zz-plant", "peace-lily"])
+
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "private, no-store"
+    body = response.json()
+    assert [item["slug"] for item in body["items"]] == ["zz-plant", "peace-lily"]
+    assert body["skipped"] == []
+    assert slugs(plants, asha) == ["zz-plant", "peace-lily"]
+
+
+def test_merged_plants_are_newer_than_those_already_saved(plants, asha, admin_headers):
+    make_plant(plants, admin_headers, slug="snake-plant", price_minor=19900)
+    plants.put(f"{WISHLIST}/peace-lily", headers=asha)
+
+    body = merge(plants, asha, ["zz-plant", "snake-plant"]).json()
+
+    assert [item["slug"] for item in body["items"]] == ["zz-plant", "snake-plant", "peace-lily"]
+
+
+def test_merging_is_safe_to_repeat(plants, asha, db_session):
+    """Unlike the cart's merge, which adds quantities: a saved plant stays saved once."""
+    plants.put(f"{WISHLIST}/peace-lily", headers=asha)
+    merge(plants, asha, ["peace-lily", "zz-plant"])
+    body = merge(plants, asha, ["peace-lily", "zz-plant", "zz-plant"]).json()
+
+    assert [item["slug"] for item in body["items"]] == ["zz-plant", "peace-lily"]
+    assert len(db_session.scalars(select(WishlistItem)).all()) == 2
+
+
+def test_plants_not_in_the_shop_are_skipped_and_listed(plants, asha):
+    body = merge(plants, asha, ["no-such-plant", "zz-plant", "no-such-plant"]).json()
+
+    assert [item["slug"] for item in body["items"]] == ["zz-plant"]
+    assert body["skipped"] == [{"slug": "no-such-plant", "reason": "not_found"}]
+
+
+def test_a_merge_stops_at_the_limit(plants, asha, monkeypatch):
+    monkeypatch.setattr("app.services.wishlist.MAX_WISHLIST", 1)
+    plants.put(f"{WISHLIST}/peace-lily", headers=asha)
+
+    body = merge(plants, asha, ["peace-lily", "zz-plant"]).json()
+
+    assert [item["slug"] for item in body["items"]] == ["peace-lily"]
+    assert body["skipped"] == [{"slug": "zz-plant", "reason": "list_full"}]
+
+
+def test_an_empty_merge_is_just_the_list(plants, asha):
+    plants.put(f"{WISHLIST}/peace-lily", headers=asha)
+    body = merge(plants, asha, []).json()
+    assert ([item["slug"] for item in body["items"]], body["skipped"]) == (["peace-lily"], [])
+
+
+def test_a_merge_takes_at_most_a_hundred_slugs_and_nothing_else(plants, asha):
+    assert merge(plants, asha, ["zz-plant"] * 101).status_code == 422
+    assert merge(plants, asha, ["x" * 161]).status_code == 422
+    extra = plants.post(f"{WISHLIST}/merge", headers=asha, json={"slugs": [], "items": []})
+    assert extra.status_code == 422
+
+
+def test_a_merge_goes_onto_your_own_list_only(plants, asha, make_customer):
+    _, ravi = make_customer(email="ravi@example.com")
+    merge(plants, asha, ["zz-plant"])
+
+    assert slugs(plants, ravi) == []
+    assert merge(plants, {}, ["zz-plant"]).status_code == 401

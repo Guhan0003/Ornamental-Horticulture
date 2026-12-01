@@ -29,6 +29,8 @@ RESERVED_SLUGS = frozenset(
         "cart",
         "checkout",
         "orders",
+        # The plants a shopper saved for later, signed in or not.
+        "saved",
     }
 )
 

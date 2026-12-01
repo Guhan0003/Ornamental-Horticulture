@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -137,3 +137,29 @@ class WishlistItemRead(BaseModel):
     price_note: str
     availability: str
     added_at: datetime
+
+
+# Why a plant saved on the phone did not make it onto the account's list.
+#   not_found   no plant at that address (taken off the site, or mistyped)
+#   list_full   the list already holds as many plants as it can
+SavedSkipReason = Literal["not_found", "list_full"]
+
+
+class WishlistMerge(BaseModel):
+    """The plants a phone saved before signing in, newest first."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # As many as a list can hold; the phone keeps no more than that.
+    slugs: list[Annotated[str, Field(max_length=160)]] = Field(max_length=100)
+
+
+class SkippedSaved(BaseModel):
+    slug: str
+    reason: SavedSkipReason
+
+
+class WishlistMergeRead(BaseModel):
+    # The whole list afterwards, newest first, as GET /wishlist gives it.
+    items: list[WishlistItemRead]
+    skipped: list[SkippedSaved]
