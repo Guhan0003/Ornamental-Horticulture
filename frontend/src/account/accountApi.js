@@ -311,6 +311,33 @@ export const makeDefaultAddress = (id) =>
 /** `{pincode, valid, likely_states, delivery}`; never throws for a bad pincode. */
 export const lookupPincode = (pin) => authed(`/addresses/pincode/${encodeURIComponent(pin)}`)
 
+/* ---------------- the cart and saved plants ---------------- */
+
+// Used by the cart's store (frontend/src/cart/), which loads this file only
+// once someone is signed in. Every cart answer is the whole cart at today's prices.
+
+export const getCart = () => authed('/cart')
+
+/** `items`: [{slug, variant_id (null: the default size), quantity}]. Adds; never send the same list twice. */
+export const mergeCart = (items) => authed('/cart/merge', { method: 'POST', body: { items } })
+
+export const setCartQuantity = (variantId, quantity) =>
+  authed(`/cart/items/${encodeURIComponent(variantId)}`, { method: 'PUT', body: { quantity } })
+
+export const removeFromCart = (variantId) =>
+  authed(`/cart/items/${encodeURIComponent(variantId)}`, { method: 'DELETE' })
+
+export const clearCart = () => authed('/cart', { method: 'DELETE' })
+
+export const listSaved = () => authed('/wishlist')
+
+/** `slugs`: newest first. Safe to repeat. Resolves `{items, skipped}`. */
+export const mergeSaved = (slugs) => authed('/wishlist/merge', { method: 'POST', body: { slugs } })
+
+export const savePlant = (slug) => authed(`/wishlist/${encodeURIComponent(slug)}`, { method: 'PUT' })
+
+export const unsavePlant = (slug) => authed(`/wishlist/${encodeURIComponent(slug)}`, { method: 'DELETE' })
+
 /** Tests only. */
 export function resetForTests() {
   refreshing = null
