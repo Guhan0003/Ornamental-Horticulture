@@ -12,6 +12,7 @@
  *   dist/sitemap.xml                the same addresses, for Google
  *   dist/login/index.html           the app's own pages (APP_ROUTES), the plain
  *   dist/account/index.html         shell marked noindex, so they answer 200
+ *   dist/saved/index.html           (login, account, saved, admin, order)
  *
  * Amplify sends an address with no file to index.html with a 404 (a "404
  * rewrite"), which is right for a plant that does not exist and wrong for
@@ -64,7 +65,7 @@ async function writePage(dir, html) {
  *   admin, admin/login the dashboard and its sign-in
  *   order              a customer's order, the link in their WhatsApp message
  */
-export const APP_ROUTES = Object.freeze(['login', 'account', 'admin', 'admin/login', 'order'])
+export const APP_ROUTES = Object.freeze(['login', 'account', 'saved', 'admin', 'admin/login', 'order'])
 
 const NOINDEX = '<meta name="robots" content="noindex" />'
 
