@@ -7,7 +7,7 @@ import NotFound from './pages/NotFound.jsx'
 import InfoPage from './pages/InfoPage.jsx'
 import ContactButton from './components/ContactButton.jsx'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
-import MyList from './components/MyList.jsx'
+import CartSheet from './cart/CartSheet.jsx'
 import SiteFooter from './components/SiteFooter.jsx'
 import { getSettings } from './lib/api.js'
 import { setSavedContact, useContact } from './lib/contactStore.js'
@@ -21,6 +21,8 @@ const AdminRoutes = lazy(() => import('./admin/AdminRoutes.jsx'))
 const AccountShell = lazy(() => import('./account/AccountShell.jsx'))
 const AccountRoutes = lazy(() => import('./account/AccountRoutes.jsx'))
 const LoginPage = lazy(() => import('./account/signin/LoginPage.jsx'))
+// Saved plants, for guests and customers alike, opened from the ♡ pill or the cart.
+const SavedPage = lazy(() => import('./cart/SavedPage.jsx'))
 
 const accountFallback = <div className="account-loading">Loading…</div>
 
@@ -76,6 +78,16 @@ export default function App() {
           }
         />
 
+        {/* the plants a shopper saved; reserved on the server like the account pages */}
+        <Route
+          path="/saved"
+          element={
+            <Suspense fallback={accountFallback}>
+              <SavedPage />
+            </Suspense>
+          }
+        />
+
         {/* the shop's own pages, linked from the footer. Their words are in
             data/pages.js, and their addresses are reserved on the server so no
             plant can be given one. */}
@@ -98,8 +110,8 @@ export default function App() {
       {/* bottom-left contact button on every public page; hidden in the admin */}
       <ContactButton />
 
-      {/* bottom-centre "My list" pill and its sheet on every public page; hidden in the admin */}
-      <MyList />
+      {/* bottom-centre cart pill and its sheet on every public page; hidden in the admin */}
+      <CartSheet />
 
       {/* the account button, the sign-in sheet, and restoring the session on load */}
       <Suspense fallback={null}>

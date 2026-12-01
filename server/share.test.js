@@ -503,13 +503,13 @@ test('the pages named here are the pages the shop actually has', async () => {
   }
 })
 
-test('the account pages are always the app, never a plant card, crawlers included', () => {
+test('the account and saved pages are always the app, never a plant card, crawlers included', () => {
   const { rewrites } = JSON.parse(require('node:fs').readFileSync(`${__dirname}/../vercel.json`, 'utf8'))
   const plant = rewrites.findIndex((rule) => rule.source.startsWith('/:slug'))
-  const top = rewrites.findIndex((rule) => rule.source === '/:area(login|account)')
+  const top = rewrites.findIndex((rule) => rule.source === '/:area(login|account|saved)')
   const below = rewrites.findIndex((rule) => rule.source === '/account/:path*')
 
-  // Without these, a crawler asking for /account would be sent to the plant
+  // Without these, a crawler asking for /account or /saved would be sent to the plant
   // preview function and answered as a missing plant.
   for (const index of [top, below]) {
     assert.ok(index >= 0)

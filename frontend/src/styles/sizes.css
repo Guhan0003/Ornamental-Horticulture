@@ -1,0 +1,72 @@
+/* ==========================================================================
+   The size picker on a plant's page (cart/SizePicker.jsx). Loaded with it, so
+   only for a plant sold in two or more sizes. Colours are the cart's (mylist.css).
+   ========================================================================== */
+
+.pl-sizes {
+  min-width: 0;
+  margin: 0.9rem 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.pl-sizes__legend {
+  margin-bottom: 0.45rem;
+  padding: 0;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--ml-muted);
+}
+
+.pl-sizes__options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.pl-size {
+  position: relative;
+  display: grid;
+  gap: 0.1rem;
+  min-width: 6.5rem;
+  padding: 0.5rem 0.85rem;
+  border: 1.5px solid var(--ml-line);
+  border-radius: 0.8rem;
+  background: var(--ml-paper);
+  cursor: pointer;
+}
+
+/* The radio itself is drawn by its pill; it stays in the page for keyboards and screen readers. */
+.pl-size input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+.pl-size:has(input:checked) {
+  border-color: var(--ml-leaf);
+  background: color-mix(in srgb, var(--ml-mint) 22%, var(--ml-paper));
+}
+
+.pl-size:has(input:focus-visible) {
+  outline: 2px solid var(--ml-leaf);
+  outline-offset: 2px;
+}
+
+.pl-size__label {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--ml-forest);
+}
+
+.pl-size__price {
+  font-size: 0.8rem;
+  color: var(--ml-leaf);
+}
+
+.pl-size.is-sold .pl-size__price {
+  color: var(--ml-muted);
+}
+

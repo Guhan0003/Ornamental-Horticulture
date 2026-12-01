@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Glyph } from './ContactButton.jsx'
 import DeliveryCheck from './DeliveryCheck.jsx'
 import Gallery from './Gallery.jsx'
 import Icon from './Icon.jsx'
 import Leaf from './Leaf.jsx'
-import { PlantAdd } from './ListButton.jsx'
+import { PlantAdd } from '../cart/CartButtons.jsx'
+import SaveButton from '../cart/SaveButton.jsx'
+import { inSize, useSizes } from '../cart/useSizes.js'
 import PhotoLine from './PhotoLine.jsx'
 import { imageSrc, prefetchPlant, recordTap, recordView } from '../lib/api.js'
 import {
@@ -21,6 +23,10 @@ import { LIGHT_SCALE } from '../lib/plantFormat.js'
 import '../styles/plant.css'
 
 const FALLBACK_BACKDROP = '#dfe2dc'
+
+// Drawn only for a plant sold in two or more sizes (none yet), so it is a chunk
+// of its own that most visits never fetch. See cart/SizePicker.jsx.
+const SizePicker = lazy(() => import('../cart/SizePicker.jsx'))
 
 /**
  * The plant page itself, rendered from one plant as the API returns it.
@@ -47,6 +53,10 @@ export default function PlantView({ plant }) {
   const pastBuy = useScrolledPast(buyRef)
   // The pincode the visitor last checked, so a returning one sees their date at once.
   const [pincode, setPincode] = useState(savedPincode)
+  // The plant's sizes, read after the page is drawn. With only one (every plant
+  // today) `size` stays null and the page is the plant's own.
+  const sizes = useSizes(plant)
+  const shown = inSize(plant, sizes.size)
 
   const { light, landscape_use: landscape, home_use: home } = profile
   const hasLight = light.label || light.ideal.length > 0
@@ -77,7 +87,14 @@ export default function PlantView({ plant }) {
               {plant.scientific_name}
             </p>
           )}
-          <BuyPanel plant={plant} panelRef={buyRef} pincode={pincode} onPincode={setPincode} />
+          <BuyPanel
+            plant={plant}
+            shown={shown}
+            sizes={sizes}
+            panelRef={buyRef}
+            pincode={pincode}
+            onPincode={setPincode}
+          />
         </header>
 
         {hasProfile && (
@@ -163,7 +180,7 @@ export default function PlantView({ plant }) {
         </footer>
       </main>
 
-      <BuyBar plant={plant} shown={pastBuy} pincode={pincode} />
+      <BuyBar plant={shown} shown={pastBuy} pincode={pincode} />
     </div>
   )
 }
@@ -193,10 +210,11 @@ function OrderLink({ plant, className, pincode }) {
  * What it costs and whether it can be had, directly under the name — the
  * second thing anyone in a shop wants to know after what the plant is.
  */
-function BuyPanel({ plant, panelRef, pincode, onPincode }) {
-  const { price_minor: price, original_price_minor: original, currency } = plant
+function BuyPanel({ plant, shown, sizes, panelRef, pincode, onPincode }) {
+  // `shown` is the plant in the size chosen: its price, note and stock.
+  const { price_minor: price, original_price_minor: original, currency } = shown
   const off = discountPercent(price, original)
-  const sold = isSoldOut(plant)
+  const sold = isSoldOut(shown)
 
   return (
     <section className="pl-buy pl-rise" style={{ '--i': 3 }} ref={panelRef} aria-label="Price">
@@ -214,19 +232,29 @@ function BuyPanel({ plant, panelRef, pincode, onPincode }) {
             )}
           </p>
         )}
-        <span className={`pl-stock pl-stock--${plant.availability}`}>
-          {availabilityLabel(plant.availability)}
+        <span className={`pl-stock pl-stock--${shown.availability}`}>
+          {availabilityLabel(shown.availability)}
         </span>
       </div>
 
-      {plant.price_note && <p className="pl-buy__note">{plant.price_note}</p>}
+      {shown.price_note && <p className="pl-buy__note">{shown.price_note}</p>}
+
+      {sizes.sizes.length > 1 && (
+        <Suspense fallback={null}>
+          <SizePicker sizes={sizes.sizes} value={sizes.size} onChange={sizes.choose} />
+        </Suspense>
+      )}
 
       {/* A date for something that cannot be bought would only mislead. */}
       {!sold && <DeliveryCheck pincode={pincode} onCheck={onPincode} />}
 
-      <OrderLink plant={plant} className="pl-cta" pincode={pincode} />
-      {/* For someone who wants this and something else: collect them and send one message. */}
-      <PlantAdd plant={plant} />
+      <OrderLink plant={shown} className="pl-cta" pincode={pincode} />
+      {/* For someone who wants this and something else: collect them in the cart and
+          send one message. The ♡ keeps it for later, sold out or not. */}
+      <div className="pl-actions">
+        <PlantAdd plant={plant} size={sizes.size} />
+        <SaveButton plant={plant} />
+      </div>
     </section>
   )
 }

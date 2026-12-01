@@ -9,7 +9,8 @@ import {
   sortPlants,
 } from '../lib/commerce.js'
 import { groupPlants } from '../lib/groups.js'
-import { CardAdd } from './ListButton.jsx'
+import { CardAdd } from '../cart/CartButtons.jsx'
+import SaveButton from '../cart/SaveButton.jsx'
 import Leaf from './Leaf.jsx'
 import { handOver } from './PlantView.jsx'
 
@@ -297,7 +298,8 @@ function rememberedOrder() {
 
 const headingId = (name) => `shelf-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
 
-function PlantCard({ plant, onOpen }) {
+/** One plant's card: photo, name, price, and its + and ♡. Also drawn by the saved plants page. */
+export function PlantCard({ plant, onOpen = () => {} }) {
   const sold = isSoldOut(plant)
   const off = discountPercent(plant.price_minor, plant.original_price_minor)
 
@@ -351,13 +353,13 @@ function PlantCard({ plant, onOpen }) {
       </Link>
 
       {/* Beside the link, not inside it: a button cannot sit inside a link. This
-          layer is the size of the photo, so the button lands on its bottom-right
-          corner, opposite the leaf. */}
-      {!sold && (
-        <div className="shop-card__tools">
-          <CardAdd plant={plant} />
-        </div>
-      )}
+          layer is the size of the photo, so the + lands on its bottom-right
+          corner, opposite the leaf, and the ♡ on its top-right, opposite the
+          badge. A sold-out plant keeps its ♡: saving it is how to come back. */}
+      <div className="shop-card__tools">
+        <SaveButton plant={plant} card />
+        {!sold && <CardAdd plant={plant} />}
+      </div>
     </div>
   )
 }

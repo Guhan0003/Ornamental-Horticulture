@@ -3,7 +3,8 @@ import { Link, useSearchParams } from 'react-router-dom'
 import Leaf from '../components/Leaf.jsx'
 import * as api from '../lib/api.js'
 import { availabilityLabel, formatPrice, isSoldOut } from '../lib/commerce.js'
-import { parseOrder, snapshot, totals } from '../lib/list.js'
+import { snapshot } from '../cart/lines.js'
+import { parseOrder, totals } from '../lib/list.js'
 import '../styles/order.css'
 
 /**

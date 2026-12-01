@@ -1,0 +1,75 @@
+/* ==========================================================================
+   /saved: the plants a shopper hearted, drawn with the shop's own cards
+   (.shop__grid and .shop-card, in index.css). Laid out like the order page.
+   ========================================================================== */
+
+.saved-page {
+  max-width: 62rem;
+  margin: 0 auto;
+  min-height: 100svh;
+  padding: 1rem 1rem calc(6rem + env(safe-area-inset-bottom));
+  color: var(--ml-forest, #0c1f14);
+}
+
+.saved-page__brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--ml-forest, #0c1f14);
+  font-size: 0.95rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.saved-page__leaf {
+  width: 1.5rem;
+  height: 1.5rem;
+  color: var(--ml-leaf, #2e7a4c);
+}
+
+.saved-page__title {
+  margin: 1.25rem 0 0.2rem;
+  font-family: 'Fraunces', Georgia, serif;
+  font-weight: 400;
+  font-size: clamp(1.9rem, 8vw, 2.6rem);
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+
+.saved-page__sub {
+  margin: 0 0 1.1rem;
+  color: var(--ml-muted, #5b6a60);
+  font-size: 0.95rem;
+}
+
+.saved-page__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ml-leaf, #2e7a4c);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.saved-page__empty {
+  margin: 1.5rem 0;
+  color: var(--ml-muted, #5b6a60);
+  line-height: 1.6;
+}
+
+.saved-page__empty a {
+  color: var(--ml-leaf, #2e7a4c);
+  font-weight: 600;
+}
+
+.saved-page__grid {
+  margin-top: 1rem;
+}
+
+@media (min-width: 40rem) {
+  .saved-page {
+    padding-inline: 1.5rem;
+  }
+}

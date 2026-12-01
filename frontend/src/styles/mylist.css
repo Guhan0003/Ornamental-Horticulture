@@ -1,6 +1,7 @@
 /* ==========================================================================
-   My list: the + on each plant's card, the pill that says how many are on the
-   list, and the sheet that sends them all to the shop in one WhatsApp message.
+   The cart: the + and the ♡ on each plant's card, the pill that says how many
+   are in the cart, and the sheet that sends them all to the shop in one
+   WhatsApp message. (The class names are My list's, which the cart grew from.)
    Cream paper and leaf green, like the rest of the public site.
    ========================================================================== */
 
@@ -366,6 +367,9 @@ body.is-plant .my-list-pill {
 }
 
 .my-list__empty {
+  display: grid;
+  gap: 0.9rem;
+  justify-items: start;
   margin: 0;
   padding: 0.5rem 1.25rem 2rem;
   font-size: 0.98rem;
@@ -393,7 +397,9 @@ body.is-plant .my-list-pill {
   border-top: 1px solid var(--ml-line);
 }
 
-.my-list__item.is-sold {
+/* A sold-out line is dimmed; its "save for later" stays clear to read. */
+.my-list__item.is-sold .my-list__thumb,
+.my-list__item.is-sold .my-list__name {
   opacity: 0.6;
 }
 
@@ -631,6 +637,220 @@ body.is-plant .my-list-pill {
   outline-offset: 2px;
 }
 
+/* ---------------- the ♡ ---------------- */
+
+/* On a card: the photo's top-right corner, opposite the badge. */
+.card-save,
+.pl-save {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid rgba(12, 31, 20, 0.16);
+  border-radius: 50%;
+  background: var(--ml-paper);
+  color: var(--ml-forest);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    color 0.18s,
+    border-color 0.18s,
+    transform 0.15s;
+}
+
+.card-save {
+  position: absolute;
+  top: 0.4rem;
+  right: 0.4rem;
+  width: 1.75rem;
+  height: 1.75rem;
+  box-shadow: 0 1px 5px rgba(12, 31, 20, 0.3);
+  pointer-events: auto;
+}
+
+.card-save::before {
+  content: '';
+  position: absolute;
+  inset: -0.5rem;
+}
+
+.card-save svg,
+.pl-save svg,
+.my-list-pill__heart svg,
+.my-list__saved-link svg {
+  width: 1rem;
+  height: 1rem;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.card-save.is-saved,
+.pl-save.is-saved {
+  color: #c2410c;
+  animation: ml-pop 0.32s var(--ml-ease);
+}
+
+.card-save:active,
+.pl-save:active {
+  transform: scale(0.9);
+}
+
+.card-save:focus-visible,
+.pl-save:focus-visible {
+  outline: 2px solid var(--ml-leaf);
+  outline-offset: 2px;
+}
+
+@media (min-width: 640px) {
+  .card-save {
+    top: 0.6rem;
+    right: 0.6rem;
+    width: 2.2rem;
+    height: 2.2rem;
+  }
+
+  .card-save svg {
+    width: 1.2rem;
+    height: 1.2rem;
+  }
+}
+
+/* On a plant's page: beside "Add to cart", the same height. */
+.pl-actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
+}
+
+.pl-actions .pl-add {
+  flex: 1;
+  min-width: 0;
+  margin-top: 0;
+}
+
+.pl-save {
+  flex: none;
+  width: 3rem;
+  height: 3rem;
+  margin-left: auto;
+  border: 1.5px solid var(--pl-leaf, var(--ml-leaf));
+}
+
+.pl-save svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+/* ---------------- a line's size, problems and "save for later" ---------------- */
+
+.my-list__size {
+  font-size: 0.8rem;
+  color: var(--ml-muted);
+}
+
+.my-list__problem {
+  font-size: 0.78rem;
+  line-height: 1.35;
+  color: #8a4b0b;
+}
+
+.my-list__item.is-sold .my-list__problem {
+  color: var(--ml-muted);
+}
+
+.my-list__later {
+  justify-self: start;
+  margin-top: 0.2rem;
+  padding: 0.3rem 0.7rem;
+  border: 1px solid var(--ml-leaf);
+  border-radius: 999px;
+  background: none;
+  color: var(--ml-leaf);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Waiting for the server to confirm it. */
+.my-list__item.is-pending {
+  opacity: 0.7;
+}
+
+.my-list__saved-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.4rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--ml-leaf);
+  text-decoration: none;
+}
+
+.my-list__saved-link svg {
+  color: #c2410c;
+}
+
+.my-list__later:focus-visible,
+.my-list__saved-link:focus-visible {
+  outline: 2px solid var(--ml-leaf);
+  outline-offset: 2px;
+}
+
+.my-list-pill__heart {
+  display: grid;
+  place-items: center;
+  color: #f7a07a;
+}
+
+.my-list-pill__heart svg {
+  width: 1.2rem;
+  height: 1.2rem;
+}
+
+a.my-list-pill {
+  text-decoration: none;
+}
+
+/* ---------------- what just happened ---------------- */
+
+/* Top centre, over everything, so it is seen with the cart open too. Always in
+   the page (it is the live region); only drawn while it has something to say. */
+.cart-toast {
+  position: fixed;
+  z-index: 90;
+  top: calc(0.9rem + env(safe-area-inset-top));
+  left: 50%;
+  max-width: calc(100vw - 2rem);
+  margin: 0;
+  padding: 0.6rem 1rem;
+  border-radius: 1rem;
+  background: var(--ml-forest);
+  color: #f2efe4;
+  font-size: 0.88rem;
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: center;
+  box-shadow: 0 10px 26px rgba(12, 31, 20, 0.3);
+  pointer-events: none;
+  translate: -50% -0.5rem;
+  opacity: 0;
+  transition:
+    opacity 0.25s,
+    translate 0.3s var(--ml-ease);
+}
+
+.cart-toast.is-shown {
+  opacity: 1;
+  translate: -50% 0;
+}
+
+.cart-toast.is-error {
+  background: #8c1d18;
+  color: #fff;
+}
+
 /* ---------------- movement ---------------- */
 
 @keyframes ml-pop {
@@ -693,6 +913,9 @@ body.is-plant .my-list-pill {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .card-save.is-saved,
+  .pl-save.is-saved,
+  .cart-toast,
   .card-add.is-in,
   .my-list-pill,
   .my-list-pill__count,
