@@ -23,10 +23,11 @@ that ships *dark* behind a switch, so `main` can take it without the live shop c
 
 1. **Reading stays free.** Nobody is asked to sign in to look at a plant or build a cart.
    Sign-in is asked for at checkout, and for order history and addresses.
-2. **Unfinished modules ship dark.** Customer accounts are always on (no switch). Checkout
-   is behind `CHECKOUT_ENABLED` on the server, which decides whether its routes are
-   registered at all. Same rule as COMMERCE.md §4. The account code is still lazy-loaded,
-   so a plant page's first load stays light.
+2. **Unfinished modules ship dark.** Customer accounts and orders are always on (no
+   switch; the owner removed `CHECKOUT_ENABLED`). How an order is paid for is
+   `PAYMENT_PROVIDER`: `none` (paid on confirmation), `simulated` (a test payment step,
+   refused in production) or `razorpay` (M5). The account code is still lazy-loaded, so a
+   plant page's first load stays light.
 3. **The server decides the price.** The cart and checkout re-read prices and stock from
    the database. The baked catalogue and the phone's copy are only for display.
 4. **Providers sit behind an interface.** Email, phone OTP, payments and shipping each

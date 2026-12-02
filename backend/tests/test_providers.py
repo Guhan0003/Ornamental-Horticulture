@@ -437,3 +437,40 @@ def test_real_senders_are_handed_out_in_production():
     )
     assert isinstance(get_email_sender(config), ResendEmailSender)
     assert isinstance(get_phone_otp_sender(config), Msg91OtpSender)
+
+
+# --- Simulated payments ------------------------------------------------------
+
+
+def test_simulated_is_built_outside_production():
+    from app.services.providers.payments import SimulatedPaymentProvider
+
+    assert isinstance(
+        get_payment_provider(development(PAYMENT_PROVIDER="simulated")), SimulatedPaymentProvider
+    )
+
+
+def test_simulated_opens_an_order_and_believes_only_its_own_signature():
+    from app.services.providers.payments import SimulatedPaymentProvider
+
+    provider = SimulatedPaymentProvider("k" * 40)
+    order = provider.create_order(39900, "INR", "SW-261201-0001")
+    assert order["id"].startswith("sim_order_")
+    assert (order["amount"], order["currency"], order["receipt"]) == (39900, "INR", "SW-261201-0001")
+
+    payment_id = provider.new_payment_id()
+    signature = provider.sign(order["id"], payment_id)
+    assert provider.verify_payment_signature(order["id"], payment_id, signature)
+    assert not provider.verify_payment_signature(order["id"], payment_id, "forged")
+    assert not provider.verify_payment_signature(order["id"], "sim_pay_other", signature)
+    assert not SimulatedPaymentProvider("j" * 40).verify_payment_signature(
+        order["id"], payment_id, signature
+    )
+    assert provider.verify_webhook_signature(b"{}", signature) is False
+
+
+def test_simulated_refuses_a_payment_of_nothing():
+    from app.services.providers.payments import SimulatedPaymentProvider
+
+    with pytest.raises(ValueError):
+        SimulatedPaymentProvider("k" * 40).create_order(0, "INR", "SW-261201-0001")

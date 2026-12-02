@@ -46,7 +46,7 @@ RAZORPAY = {
 }
 
 NEW_KEYS = [
-    "CHECKOUT_ENABLED", "PUBLIC_SITE_URL",
+    "PUBLIC_SITE_URL",
     "CUSTOMER_ACCESS_TOKEN_MINUTES", "CUSTOMER_SESSION_DAYS", "GOOGLE_CLIENT_ID",
     "OTP_LENGTH", "OTP_TTL_MINUTES", "OTP_MAX_ATTEMPTS", "OTP_RESEND_SECONDS",
     "OTP_HASH_KEY", "EMAIL_PROVIDER", "EMAIL_FROM", "RESEND_API_KEY", "AWS_REGION",
@@ -72,8 +72,9 @@ def build(base=None, **overrides):
 # --- Defaults -----------------------------------------------------------------
 
 
-def test_checkout_is_off_by_default():
-    assert build().CHECKOUT_ENABLED is False
+def test_there_is_no_checkout_switch():
+    """Orders are always on; PAYMENT_PROVIDER says how they are paid for."""
+    assert not hasattr(build(), "CHECKOUT_ENABLED")
 
 
 def test_providers_default_to_the_free_stand_ins():
@@ -117,16 +118,21 @@ def test_production_refuses_a_missing_google_client_id():
         build(PRODUCTION, GOOGLE_CLIENT_ID="")
 
 
-def test_checkout_may_be_switched_on_alone():
-    """Accounts are always there, so checkout needs no other switch."""
-    assert build(CHECKOUT_ENABLED=True).CHECKOUT_ENABLED
-    assert build(PRODUCTION, CHECKOUT_ENABLED=True).CHECKOUT_ENABLED
+def test_orders_without_online_payment_are_allowed_in_production():
+    """Paid on confirmation, as on WhatsApp today (decision D4)."""
+    settings = build(PRODUCTION, PAYMENT_PROVIDER="none")
+    assert settings.PAYMENT_PROVIDER == "none"
 
 
-def test_checkout_without_payments_is_allowed():
-    """Orders handed to WhatsApp before payments exist (decision D4)."""
-    settings = build(PRODUCTION, CHECKOUT_ENABLED=True, PAYMENT_PROVIDER="none")
-    assert settings.CHECKOUT_ENABLED
+def test_simulated_payments_are_allowed_outside_production():
+    assert build(PAYMENT_PROVIDER="simulated").PAYMENT_PROVIDER == "simulated"
+    assert build(ENVIRONMENT="staging", PAYMENT_PROVIDER="simulated").PAYMENT_PROVIDER == "simulated"
+
+
+def test_production_refuses_simulated_payments():
+    """A simulated payment marks an order paid with no money moving."""
+    with pytest.raises(ValueError, match="simulated"):
+        build(PRODUCTION, PAYMENT_PROVIDER="simulated")
 
 
 def test_production_refuses_a_missing_otp_key():
@@ -218,8 +224,8 @@ def test_razorpay_needs_all_three_keys(base, missing):
         build(base, **{**RAZORPAY, missing: ""})
 
 
-def test_production_checkout_with_razorpay_and_its_keys_starts():
-    settings = build(PRODUCTION, CHECKOUT_ENABLED=True, **RAZORPAY)
+def test_production_with_razorpay_and_its_keys_starts():
+    settings = build(PRODUCTION, **RAZORPAY)
     assert settings.PAYMENT_PROVIDER == "razorpay"
 
 

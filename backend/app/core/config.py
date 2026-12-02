@@ -114,10 +114,8 @@ class Settings(BaseSettings):
     MEDIA_URL: str = "/media"
 
     # --- Customer accounts, cart and orders (ACCOUNTS_AND_ORDERS.md) ---------
-    # Customer accounts are always on. Checkout is not built yet, so it keeps
-    # its own switch: off means its routes are not registered at all, the rule
-    # COMMERCE.md §4 set for prices: gate the API, not just the button.
-    CHECKOUT_ENABLED: bool = False
+    # Customer accounts and orders are always on; there is no switch. What an
+    # order does about money is PAYMENT_PROVIDER's to say, below.
 
     # Where the shop itself answers, for links in emails and OAuth origins.
     PUBLIC_SITE_URL: str = "http://localhost:5173"
@@ -162,9 +160,15 @@ class Settings(BaseSettings):
     MSG91_AUTH_KEY: str = ""
     MSG91_OTP_TEMPLATE_ID: str = ""
 
-    # "none" is allowed even with checkout on: orders are then handed to
-    # WhatsApp and paid for there (decision D4).
-    PAYMENT_PROVIDER: Literal["none", "razorpay"] = "none"
+    # How an order is paid for.
+    #   none       no online payment: an order is placed with its payment "due",
+    #              and the shop confirms it and collects the money, as it does on
+    #              WhatsApp today (decision D4). Never marked paid by itself.
+    #   simulated  a pretend payment step with "Pay (test)" and "Fail (test)", so
+    #              the whole flow can be tried before Razorpay is verified. No
+    #              money moves. Development and staging only: refused in production.
+    #   razorpay   Razorpay Standard Checkout (M5, not built yet).
+    PAYMENT_PROVIDER: Literal["none", "simulated", "razorpay"] = "none"
     RAZORPAY_KEY_ID: str = ""
     RAZORPAY_KEY_SECRET: str = ""
     RAZORPAY_WEBHOOK_SECRET: str = ""
@@ -262,6 +266,20 @@ class Settings(BaseSettings):
         """
         if self.PAYMENT_PROVIDER == "razorpay":
             self._require_keys("PAYMENT_PROVIDER", RAZORPAY_KEYS)
+        return self
+
+    @model_validator(mode="after")
+    def _refuse_simulated_payments_in_production(self) -> "Settings":
+        """
+        A simulated payment marks an order paid when nobody has paid. Harmless on a
+        test shop; in production it would hand plants away, so it never starts there.
+        """
+        if self.is_production and self.PAYMENT_PROVIDER == "simulated":
+            raise ValueError(
+                "PAYMENT_PROVIDER is 'simulated', which marks orders paid without any "
+                "money moving. It is for development and staging only; use 'none' "
+                "(pay on confirmation) or 'razorpay' in production."
+            )
         return self
 
     def _require_keys(self, choice: str, keys: tuple[str, ...]) -> None:

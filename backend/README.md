@@ -152,8 +152,9 @@ is refused where the other is expected.
 **Always on.** The customer routes are always registered; there is no switch. Production
 will not start without `GOOGLE_CLIENT_ID` (customers sign in with Google) and an
 `OTP_HASH_KEY` of at least 32 characters. Real email and phone senders are not needed to
-start, but a provider that is chosen must have its keys. Only checkout keeps a switch,
-`CHECKOUT_ENABLED`, until it is built.
+start, but a provider that is chosen must have its keys. Orders are always on
+too; `PAYMENT_PROVIDER` says how they are paid for (`none`: paid on confirmation;
+`simulated`: a test payment step, refused in production; `razorpay`: M5).
 
 **The tables**, from migration `0008` (`app/models/customer.py`):
 
