@@ -7,10 +7,14 @@ phone, photo, password, the Google link, every saved address's door and phone
 number, every code ever sent to them and every failed password counted against
 them, and their cart and saved plants. Every signed-in device is signed out.
 
-Two things are kept on purpose. Consent records, because they are the shop's
-legal proof of what was agreed to and when. And each address's city, state and
+Three things are kept on purpose. Consent records, because they are the shop's
+legal proof of what was agreed to and when. Each address's city, state and
 pincode, which on their own name nobody and still tell the shop where its
-plants go.
+plants go. And their orders, which are the shop's books: each keeps its number,
+plants, totals, the name, city, state and pincode, and loses the phone, email,
+door, landmark, map pin and note, and its link to the account
+(orders/records.py). An order still on its way stops the deletion, because its
+plants could not be delivered without the address; one still unpaid is cancelled.
 """
 
 from datetime import datetime, timezone
@@ -21,6 +25,7 @@ from sqlalchemy.orm import Session
 from app.models.customer import Address, OtpChallenge, User, UserIdentity, UserSession
 from app.services import cart, wishlist
 from app.services.accounts import sign_in_guard
+from app.services.orders import records as order_records
 
 
 def _now() -> datetime:
@@ -28,6 +33,8 @@ def _now() -> datetime:
 
 
 def delete_account(db: Session, user: User) -> None:
+    # Before anything is touched: 409 orders_in_progress while plants are on their way.
+    order_records.ensure_can_delete(db, user)
     now = _now()
 
     # Codes first, while the email and phone they were sent to are still known.
@@ -64,6 +71,8 @@ def delete_account(db: Session, user: User) -> None:
         address.is_default = False
         if address.deleted_at is None:
             address.deleted_at = now
+
+    order_records.forget_customer(db, user, now)
 
     # What they were about to buy and what they saved: nothing needs it now.
     cart.delete_for(db, user)

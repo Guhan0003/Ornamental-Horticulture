@@ -1,0 +1,264 @@
+"""
+Checkout and orders, as the API takes and returns them. Field names are the
+column names in app/models/order.py. Money is always paise, as integers.
+"""
+
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.schemas.cart import ProblemCode
+from app.schemas.common import Text
+
+OrderStatus = Literal[
+    "awaiting_payment", "placed", "confirmed", "packed", "shipped", "delivered", "cancelled"
+]
+PaymentStatus = Literal["due", "pending", "paid", "failed", "refunded"]
+# What stands between the customer and placing the order.
+Blocker = Literal["name_required", "phone_required", "address_required", "cart_empty", "cart_problems"]
+
+
+# ---------------------------------------------------------------- checkout
+
+
+class CheckoutPreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Their default address when left out.
+    address_id: int | None = None
+
+
+class PreviewProblem(BaseModel):
+    code: ProblemCode
+    message: str
+    # For limited_stock: how many the shop has.
+    available: int | None = None
+
+
+class PreviewLine(BaseModel):
+    variant_id: int
+    plant_slug: str
+    plant_name: str
+    variant_label: str
+    image_url: str
+    # Null: price on request, which can't be ordered here.
+    unit_price_minor: int | None
+    original_price_minor: int | None
+    quantity: int
+    line_total_minor: int | None
+    # The first thing wrong with the line, or null when it can be ordered.
+    problem: PreviewProblem | None
+
+
+class CheckoutPreview(BaseModel):
+    lines: list[PreviewLine]
+    item_count: int
+    subtotal_minor: int
+    delivery_fee_minor: int
+    total_minor: int
+    currency: str
+    payment_mode: str
+    # The address the preview used: the one asked for, or their default.
+    address_id: int | None
+    blockers: list[Blocker]
+    ready: bool
+
+
+class OrderCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    address_id: int
+    # The total on the review screen. A different total today is a 409 price_changed.
+    expected_total_minor: int = Field(ge=0)
+    # One per checkout attempt (a UUID). Sent again, the same order comes back.
+    idempotency_key: str = Field(min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    note: Text(500) = ""
+
+
+# ---------------------------------------------------------------- an order
+
+
+class OrderItemRead(BaseModel):
+    plant_slug: str
+    plant_name: str
+    scientific_name: str
+    variant_label: str
+    sku: str | None
+    image_url: str
+    unit_price_minor: int
+    original_price_minor: int | None
+    quantity: int
+    line_total_minor: int
+
+
+class OrderFields(BaseModel):
+    public_id: str
+    number: str
+    status: OrderStatus
+    payment_status: PaymentStatus
+    payment_provider: str
+    channel: str
+    currency: str
+    item_count: int
+    subtotal_minor: int
+    delivery_fee_minor: int
+    total_minor: int
+    contact_name: str
+    contact_phone: str
+    contact_email: str | None
+    recipient_name: str
+    recipient_phone: str
+    line1: str
+    line2: str
+    landmark: str
+    city: str
+    district: str
+    state: str
+    pincode: str
+    country: str
+    latitude: float | None
+    longitude: float | None
+    customer_note: str
+    placed_at: datetime
+    paid_at: datetime | None
+    confirmed_at: datetime | None
+    packed_at: datetime | None
+    shipped_at: datetime | None
+    delivered_at: datetime | None
+    cancelled_at: datetime | None
+    cancel_reason: str
+    cancelled_by: str | None
+    # While awaiting payment: when it is cancelled if still unpaid.
+    pay_by: datetime | None
+    items: list[OrderItemRead]
+
+
+class CustomerEvent(BaseModel):
+    status: OrderStatus
+    payment_status: PaymentStatus | None
+    note: str
+    at: datetime
+
+
+class OrderRead(OrderFields):
+    events: list[CustomerEvent]
+    can_cancel: bool
+    can_pay: bool
+
+
+class OrderSummary(BaseModel):
+    public_id: str
+    number: str
+    status: OrderStatus
+    payment_status: PaymentStatus
+    placed_at: datetime
+    item_count: int
+    total_minor: int
+    currency: str
+    first_item_name: str
+    first_item_image_url: str
+    # Lines after the first.
+    more_count: int
+    can_pay: bool
+
+
+class OrderList(BaseModel):
+    items: list[OrderSummary]
+    next_cursor: str | None
+
+
+# ---------------------------------------------------------------- paying and cancelling
+
+
+class PaymentStart(BaseModel):
+    mode: str
+    # The provider's id for this attempt; send it back with the outcome.
+    payment_id: str
+    amount_minor: int
+    currency: str
+
+
+class PaymentSimulate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    payment_id: str = Field(max_length=64)
+    outcome: Literal["success", "failure"]
+
+
+class OrderCancel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: Text(500) = ""
+
+
+# ---------------------------------------------------------------- the dashboard
+
+
+class AdminEvent(BaseModel):
+    from_status: str | None
+    to_status: OrderStatus
+    payment_status: PaymentStatus | None
+    actor: str
+    note: str
+    at: datetime
+
+
+class PaymentRead(BaseModel):
+    provider: str
+    amount_minor: int
+    currency: str
+    status: str
+    provider_order_id: str | None
+    provider_payment_id: str | None
+    failure_reason: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class AdminOrderRead(OrderFields):
+    account_deleted: bool
+    events: list[AdminEvent]
+    payments: list[PaymentRead]
+    # The next forward step, the one button to make prominent; null when none.
+    next_status: OrderStatus | None
+    can_cancel: bool
+    can_mark_paid: bool
+
+
+class AdminOrderSummary(OrderSummary):
+    contact_name: str
+    contact_phone: str
+    city: str
+    state: str
+    pincode: str
+    payment_provider: str
+
+
+class AdminOrderList(BaseModel):
+    items: list[AdminOrderSummary]
+    next_cursor: str | None
+
+
+class StatusChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    to: OrderStatus
+    note: Text(500) = ""
+    # Required to cancel; `note` is used when this is left out.
+    reason: Text(500) = ""
+
+
+class MarkPaid(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: Literal["paid"]
+    note: Text(500) = ""
+
+
+class OrderCounts(BaseModel):
+    # Every status, zero included.
+    counts: dict[str, int]
+    total: int
+    # Not cancelled, payment still to collect.
+    payment_due: int
