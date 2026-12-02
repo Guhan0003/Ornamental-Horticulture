@@ -9,6 +9,7 @@ from app.models.customer import (
     UserSession,
 )
 from app.models.login_attempt import LoginAttempt
+from app.models.order import Order, OrderEvent, OrderItem, OrderNumberCounter, Payment
 from app.models.plant import Plant, RetiredSlug
 from app.models.plant_tap import PlantTap
 from app.models.plant_variant import PlantVariant
@@ -21,6 +22,11 @@ __all__ = [
     "CartItem",
     "LoginAttempt",
     "OtpChallenge",
+    "Order",
+    "OrderEvent",
+    "OrderItem",
+    "OrderNumberCounter",
+    "Payment",
     "Plant",
     "PlantTap",
     "PlantVariant",
