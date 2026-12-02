@@ -182,6 +182,17 @@ order expired (30 minutes) is kept, the order stays cancelled, and its timeline 
 webhook over the raw body. A webhook for the provider that is not selected is 404,
 and each webhook event is stored and processed once.
 
+When neither the return nor the webhook arrives (the customer closed PayU's page
+after paying, or lost signal), the server asks PayU itself: `verify_payment` on
+PayU's API, signed `sha512(key|verify_payment|txnid|salt)`
+(`check_with_provider`). It asks when the customer opens the order or presses Pay
+or Cancel on it, at most once every 15 seconds per attempt, and before an order
+that ran out of time is cancelled. Paid at PayU: the order is placed and paid
+through the same `apply`. A failure is written for the newest attempt only.
+While PayU can't be reached, or says a payment is still going through, an expired
+order waits up to 30 minutes more, then is cancelled anyway so its plants go back
+on sale; a payment that lands after that is still kept for a refund.
+
 ### Shipping, returns, support (modules 5–7)
 
 | Table | Columns |
@@ -329,6 +340,7 @@ size picker reads `/plants/{slug}/variants` live and shows only for a plant with
 - [x] PayU hosted checkout is the provider the shop will use; Razorpay Standard Checkout is implemented and left unused until `PAYMENT_PROVIDER=razorpay`
 - [x] The switches: `CHECKOUT_ENABLED` (default off, WhatsApp only) and `PAYMENT_PROVIDER` (`none` / `payu` / `razorpay`, `simulated` in development)
 - [x] Pay for an order on PayU: signed form, return, webhook, failure and retry, late payment kept for a refund; PayU hash (including `additionalCharges`) and the Razorpay signatures verified; idempotent
+- [x] Ask PayU how a payment ended (`verify_payment`) when the customer never came back: on opening the order, and before an expired order is cancelled
 - [x] Dashboard Payments list (order, amount, status, method, PayU id)
 - [x] Content security policy: Razorpay’s script and frame, PayU’s form POST
 - [ ] The API on HTTPS before live keys

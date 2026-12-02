@@ -9,20 +9,23 @@ order waited too long for its payment.
   keeps payment_status "paid" and its event says a refund is due. The refund is
   made from PayU's dashboard for now; refunds from here are not built yet.
 - An order awaiting payment for longer than PAYMENT_WINDOW is cancelled by the
-  system the next time orders are read (no scheduler needed yet).
+  system the next time orders are read (no scheduler needed yet). PayU is asked
+  first: an order it says was paid is placed instead. While PayU can't be asked,
+  or says a payment is still going through, the order waits up to CHECK_GRACE
+  longer before it is cancelled anyway.
 
 Cancelling before the plants leave the shop gives back the stock placing the
 order took. Once shipped, the plant has gone, so nothing is given back.
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException, status
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.models.order import Order, Payment
-from app.services.orders import stock
+from app.services.orders import payments, stock
 from app.services.orders import statuses as s
 
 # Statuses in which the plants are still at the shop.
@@ -30,6 +33,12 @@ STOCK_COMES_BACK_FROM = (s.AWAITING_PAYMENT, s.PLACED, s.CONFIRMED, s.PACKED)
 
 CANNOT_CANCEL = "cannot_cancel"
 EXPIRED_NOTE = "Payment wasn't completed within 30 minutes, so the order was cancelled."
+
+# How much longer past PAYMENT_WINDOW an order waits while PayU can't be asked,
+# or says its payment is still going through. Past it, the order is cancelled
+# anyway, so its plants don't stay off sale; a payment that lands later is still
+# recorded, for a refund (payments.REFUND_AFTER_CANCEL).
+CHECK_GRACE = timedelta(minutes=30)
 
 
 def _now() -> datetime:
@@ -100,18 +109,28 @@ def expire_stale(db: Session, now: datetime | None = None) -> int:
 
     Each is locked and checked again, so two requests doing this at once cancel
     an order once and give its stock back once.
+
+    Before cancelling, the payment provider is asked about the order's open
+    attempts (payments.check_with_provider). Paid: it is placed, not cancelled.
+    Unsure: it waits, until CHECK_GRACE past its window has gone too.
     """
     now = now or _now()
     cutoff = now - s.PAYMENT_WINDOW
     stale = list(
-        db.scalars(
-            select(Order.id).where(
+        db.execute(
+            select(Order.id, Order.placed_at < cutoff - CHECK_GRACE).where(
                 Order.status == s.AWAITING_PAYMENT, Order.placed_at < cutoff
             )
-        )
+        ).all()
     )
     cancelled = 0
-    for order_id in stale:
+    for order_id, past_grace in stale:
+        found = db.get(Order, order_id)
+        if found is None:
+            continue
+        verdict = payments.check_with_provider(db, found, now=now)
+        if verdict == payments.CHECK_PAID or (verdict == payments.CHECK_UNSURE and not past_grace):
+            continue
         order = s.lock(db, order_id)
         if order is None or order.status != s.AWAITING_PAYMENT:
             continue

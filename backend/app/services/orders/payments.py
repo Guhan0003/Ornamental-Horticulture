@@ -8,10 +8,16 @@ the browser needs (`start`): for PayU, a signed form the browser posts to PayU's
 page.
 
 A result is believed only through the provider's signature check
-(`verify_return`, `verify_webhook`), and every believed result goes through one
-function, `apply`, whichever way it arrived: PayU posting the browser back,
-PayU's webhook, Razorpay's browser message or webhook, or the test page's
-buttons. So a payment counts once however many times it is reported.
+(`verify_return`, `verify_webhook`) or from the provider's own API (`check`),
+and every believed result goes through one function, `apply`, whichever way it
+arrived: PayU posting the browser back, PayU's webhook, asking PayU, Razorpay's
+browser message or webhook, or the test page's buttons. So a payment counts
+once however many times it is reported.
+
+Asking PayU (`check_with_provider`) covers the customer who paid and then closed
+the tab, or lost their signal, before PayU sent them back, when the webhook is
+missed too. It runs when they open the order (or press Pay or Cancel on it), and
+before an order that waited too long is cancelled; see cancelling.expire_stale.
 
 What `apply` does with a capture depends on where the order is by then:
 - awaiting payment: it is paid and placed, and the "Order received" email goes.
@@ -33,7 +39,7 @@ The providers:
 import logging
 import re
 import secrets
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import NoReturn
 
 from fastapi import HTTPException, status
@@ -78,6 +84,22 @@ REUSABLE = ("simulated", "razorpay")
 
 REFUND_AFTER_CANCEL = "Payment arrived after the order was cancelled. Refund due."
 REFUND_SECOND_PAYMENT = "A second payment arrived for this order. Refund one of them."
+
+# What asking the provider found, for the order as a whole.
+CHECK_PAID = "paid"  # a capture was found and applied: the order is paid now
+CHECK_UNSURE = "unsure"  # the provider couldn't be asked, or a payment is still in progress
+CHECK_UNPAID = "unpaid"  # the provider has no capture for any open attempt
+
+# One customer refreshing their order page should not become one request to
+# PayU per refresh. An attempt asked about recently is answered from memory.
+CHECK_EVERY = timedelta(seconds=15)
+# The newest few attempts are enough: each Pay press opens one, and a customer
+# who pressed it more often than this did not pay on the oldest.
+CHECK_AT_MOST = 3
+
+# receipt -> (when we last asked, what we concluded). Per process, which is all
+# it needs to be: it only spares PayU repeated questions.
+_checked: dict[str, tuple[datetime, str]] = {}
 
 
 def _now() -> datetime:
@@ -318,6 +340,96 @@ def order_for_receipt(db: Session, receipt: str) -> Order | None:
         return None
     payment = db.scalar(select(Payment).where(Payment.provider_order_id == receipt))
     return db.get(Order, payment.order_id) if payment else None
+
+
+def _remember(receipt: str, now: datetime, result: str) -> None:
+    if len(_checked) > 1000:
+        for old in [key for key, (when, _) in _checked.items() if now - when >= CHECK_EVERY]:
+            del _checked[old]
+    _checked[receipt] = (now, result)
+
+
+def _ask(provider, receipt: str, now: datetime) -> VerifiedPayment | str | None:
+    """
+    The provider's answer for one attempt: a VerifiedPayment, None when it has
+    no payment under that id, or CHECK_UNSURE when it couldn't be asked.
+    """
+    try:
+        return provider.check(receipt)
+    except PaymentProviderError as exc:
+        logger.warning("Could not ask the payment provider about an attempt: %s", exc)
+        return CHECK_UNSURE
+
+
+def check_with_provider(db: Session, order: Order, now: datetime | None = None) -> str:
+    """
+    Ask the provider how this order's open attempts ended, and apply what it
+    says, for an order still awaiting payment. Returns CHECK_PAID when a capture
+    was found (the order is paid and placed now, and emailed), CHECK_UNSURE when
+    the provider couldn't be asked or a payment is still in progress, and
+    CHECK_UNPAID otherwise, including for an order there is nothing to ask about.
+
+    No row is locked while the provider is asked; `apply` locks and checks
+    again, so a return or webhook landing at the same moment counts once.
+    """
+    mode = settings.PAYMENT_PROVIDER
+    if order.status != s.AWAITING_PAYMENT or order.payment_provider != mode:
+        return CHECK_UNPAID
+    provider = get_payment_provider()
+    if not provider.can_check:
+        return CHECK_UNPAID
+    now = now or _now()
+    attempts = list(
+        db.scalars(
+            select(Payment)
+            .where(
+                Payment.order_id == order.id,
+                Payment.provider == mode,
+                Payment.status == CREATED,
+            )
+            .order_by(Payment.id.desc())
+            .limit(CHECK_AT_MOST)
+        )
+    )
+    # Nothing is written while the provider is asked; end the read first.
+    db.commit()
+
+    found = CHECK_UNPAID
+    for index, attempt in enumerate(attempts):
+        receipt = attempt.provider_order_id
+        recent = _checked.get(receipt)
+        if recent is not None and now - recent[0] < CHECK_EVERY:
+            if recent[1] == CHECK_UNSURE:
+                found = CHECK_UNSURE
+            continue
+
+        answer = _ask(provider, receipt, now)
+        result = CHECK_UNPAID
+        if answer == CHECK_UNSURE:
+            result = CHECK_UNSURE
+        elif isinstance(answer, VerifiedPayment):
+            if answer.outcome == "captured":
+                try:
+                    _settle(db, answer)
+                except PaymentRejected:
+                    db.rollback()
+                    logger.error("PayU reported a payment for order %s of a different amount", order.number)
+                    result = CHECK_UNSURE
+                else:
+                    logger.info("Order %s was found paid by asking the provider", order.number)
+                    _remember(receipt, now, CHECK_PAID)
+                    return CHECK_PAID
+            elif answer.outcome == "pending":
+                result = CHECK_UNSURE
+            elif index == 0:
+                # A failure is written for the newest attempt only: an older one
+                # failing must not tell a customer paying on a newer one that
+                # their payment failed.
+                _settle(db, answer)
+        _remember(receipt, now, result)
+        if result == CHECK_UNSURE:
+            found = CHECK_UNSURE
+    return found
 
 
 def confirm_razorpay(db: Session, order: Order, fields: dict[str, str]) -> Order:

@@ -81,6 +81,12 @@ def list_orders(
 
 
 def _own(db, user, public_id: str):
+    """
+    One of their orders, up to date: if it is awaiting payment, PayU is asked
+    first whether it was paid (the customer may have closed PayU's page before
+    it sent them back), then orders that waited too long are cancelled.
+    """
+    payments.check_with_provider(db, queries.own(db, user, public_id))
     cancelling.expire_stale(db)
     return queries.own(db, user, public_id)
 

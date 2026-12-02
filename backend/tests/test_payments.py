@@ -27,7 +27,10 @@ from app.models.order import Order, OrderEvent, Payment, PaymentEvent
 from app.services.orders import payments as order_payments
 from app.services.providers.payments import (
     PAYU_LIVE_URL,
+    PAYU_LIVE_VERIFY_URL,
     PAYU_TEST_URL,
+    PAYU_TEST_VERIFY_URL,
+    PaymentProviderError,
     RAZORPAY_ORDERS_URL,
     PayUPaymentProvider,
     PaymentCustomer,
@@ -76,11 +79,13 @@ def _development(**overrides):
 
 def payu_config(**overrides):
     return _development(
-        PAYMENT_PROVIDER="payu",
-        PAYU_MERCHANT_KEY=KEY,
-        PAYU_SALT=SALT,
-        PAYU_MODE="test",
-        **overrides,
+        **{
+            "PAYMENT_PROVIDER": "payu",
+            "PAYU_MERCHANT_KEY": KEY,
+            "PAYU_SALT": SALT,
+            "PAYU_MODE": "test",
+            **overrides,
+        }
     )
 
 
@@ -395,6 +400,48 @@ TXNID = re.compile(r"^sw[0-9a-f]{20}$")
 FORM = {"content-type": "application/x-www-form-urlencoded"}
 
 
+class FakePayU:
+    """
+    PayU's verify API as the provider reaches it (httpx.post), with a ledger of
+    how each txnid ended. A txnid not in it is "Not Found", as for a customer
+    who never paid. A request not signed with our key and salt is refused, as
+    PayU refuses it.
+    """
+
+    def __init__(self):
+        self.ledger: dict[str, dict] = {}
+        self.asked: list[str] = []
+        self.down = False
+
+    def says(self, txnid, status="success", amount="399.00", mihpayid="mih-v", mode="CC"):
+        self.ledger[txnid] = {
+            "txnid": txnid,
+            "status": status,
+            "amt": amount,
+            "mihpayid": mihpayid,
+            "mode": mode,
+            "error_code": "E000" if status == "success" else "E308",
+        }
+
+    def __call__(self, url, data=None, timeout=None, **_):
+        if self.down:
+            raise httpx.ConnectError("PayU is down")
+        txnid = data["var1"]
+        self.asked.append(txnid)
+        if data["key"] != KEY or data["hash"] != _sha512(f"{KEY}|verify_payment|{txnid}|{SALT}"):
+            return httpx.Response(200, json={"status": 0, "msg": "Invalid Hash."})
+        known = txnid in self.ledger
+        detail = self.ledger.get(txnid, {"mihpayid": "Not Found", "status": "Not Found"})
+        return httpx.Response(
+            200,
+            json={
+                "status": int(known),
+                "msg": f"{int(known)} out of 1 Transactions Fetched Successfully",
+                "transaction_details": {txnid: detail},
+            },
+        )
+
+
 @pytest.fixture
 def payu(monkeypatch):
     monkeypatch.setattr(settings, "PAYMENT_PROVIDER", "payu")
@@ -403,6 +450,12 @@ def payu(monkeypatch):
     monkeypatch.setattr(settings, "PAYU_MODE", "test")
     monkeypatch.setattr(settings, "PUBLIC_SITE_URL", SHOP_URL)
     monkeypatch.setattr(settings, "PUBLIC_API_URL", "")
+    # Asking PayU how a payment ended goes to this fake, never to PayU, and
+    # starts each test with nothing remembered.
+    api = FakePayU()
+    monkeypatch.setattr(httpx, "post", api)
+    monkeypatch.setattr(order_payments, "_checked", {})
+    return api
 
 
 def start(shop, headers, order):
@@ -680,3 +733,271 @@ def test_payu_gets_a_placeholder_email_when_the_order_has_none():
         "919876543210@orders.stomatalworld.app",
         "9876543210",
     )
+
+
+# --- asking PayU how a payment ended --------------------------------------------
+
+
+def test_payu_check_signs_its_question_and_reads_a_capture():
+    recorder = Recorder(
+        body={
+            "status": 1,
+            "msg": "1 out of 1 Transactions Fetched Successfully",
+            "transaction_details": {
+                "sw0123": {
+                    "txnid": "sw0123",
+                    "status": "success",
+                    "amt": "449.00",
+                    "mihpayid": "31543818901",
+                    "mode": "CC",
+                    "error_code": "E000",
+                }
+            },
+        }
+    )
+    found = PayUPaymentProvider(payu_config(), client=recorder.client()).check("sw0123")
+
+    request = recorder.only
+    assert str(request.url) == PAYU_TEST_VERIFY_URL
+    sent = dict(httpx.QueryParams(request.content.decode()))
+    assert sent == {
+        "key": KEY,
+        "command": "verify_payment",
+        "var1": "sw0123",
+        "hash": _sha512(f"{KEY}|verify_payment|sw0123|{SALT}"),
+    }
+    assert (found.outcome, found.receipt, found.amount_minor, found.provider_payment_id, found.method) == (
+        "captured",
+        "sw0123",
+        44900,
+        "31543818901",
+        "CC",
+    )
+    assert found.error_code == ""
+
+
+def test_payu_live_asks_the_live_verify_api():
+    from tests.test_accounts_config import PAYU_LIVE, PRODUCTION, build
+
+    recorder = Recorder(body={"status": 0, "transaction_details": {"t": {"status": "Not Found"}}})
+    PayUPaymentProvider(build(PRODUCTION, **PAYU_LIVE), client=recorder.client()).check("t")
+    assert str(recorder.only.url) == PAYU_LIVE_VERIFY_URL
+
+
+@pytest.mark.parametrize(
+    ("detail", "outcome"),
+    [
+        ({"status": "Not Found", "mihpayid": "Not Found"}, None),
+        ({"status": "failure", "amt": "399.00", "error_code": "E308"}, "failed"),
+        ({"status": "pending", "amt": "399.00"}, "pending"),
+        ({"status": "in progress", "amt": "399.00"}, "pending"),
+        ({"status": "success", "amt": "399.0"}, "captured"),
+    ],
+)
+def test_payu_check_tells_paid_failed_pending_and_never_paid_apart(detail, outcome):
+    body = {"status": 1, "transaction_details": {"t": detail}}
+    found = PayUPaymentProvider(payu_config(), client=Recorder(body=body).client()).check("t")
+    assert (found.outcome if found else None) == outcome
+    if outcome == "captured":
+        assert found.amount_minor == 39900
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"status": 0, "msg": "Invalid Hash."},
+        {"status": 1, "transaction_details": {"t": {"txnid": "other", "status": "success", "amt": "1.00"}}},
+        {"status": 1, "transaction_details": {"t": {"status": "success", "amt": "lots"}}},
+    ],
+)
+def test_payu_check_says_it_cannot_tell_rather_than_guess(body):
+    provider = PayUPaymentProvider(payu_config(), client=Recorder(body=body).client())
+    with pytest.raises(PaymentProviderError):
+        provider.check("t")
+
+
+def test_payu_check_unreachable_or_refusing_is_an_error_not_an_answer():
+    def down(request):
+        raise httpx.ConnectError("no route")
+
+    for client in (
+        httpx.Client(transport=httpx.MockTransport(down)),
+        Recorder(status=500, body={}).client(),
+    ):
+        with pytest.raises(PaymentProviderError) as raised:
+            PayUPaymentProvider(payu_config(), client=client).check("t")
+        assert SALT not in str(raised.value)
+
+
+def make_stale(db_session, minutes):
+    db_session.execute(
+        update(Order).values(placed_at=datetime.now(timezone.utc) - timedelta(minutes=minutes))
+    )
+    db_session.commit()
+
+
+def notes_of(db_session):
+    db_session.expire_all()
+    return [event.note for event in db_session.scalars(select(OrderEvent).order_by(OrderEvent.id))]
+
+
+def test_paid_on_payu_but_never_sent_back_the_order_page_finds_it_paid(
+    shop, customer, payu, db_session, outbox
+):
+    asha, headers = customer()
+    order = placed(shop, asha, headers)
+    started = start(shop, headers, order)
+    txnid = started["fields"]["txnid"]
+
+    # They paid on PayU's page, then closed it: no return, no webhook.
+    payu.says(txnid, amount=started["fields"]["amount"], mihpayid="31543818901")
+    order_payments._checked.clear()
+
+    paid = read(shop, headers, order)
+    assert (paid["status"], paid["payment_status"]) == ("placed", "paid")
+    db_session.expire_all()
+    [row] = db_session.scalars(select(Payment)).all()
+    assert (row.status, row.provider_payment_id, row.method) == ("succeeded", "31543818901", "CC")
+    assert [email["subject"] for email in outbox.emails] == [f"Order received: {order['number']}"]
+
+    # The return turning up late after all changes nothing, and emails nobody twice.
+    come_back(shop, reply_to(started, mihpayid="31543818901"))
+    assert read(shop, headers, order)["payment_status"] == "paid"
+    assert len(outbox.emails) == 1
+
+
+def test_refreshing_the_order_page_asks_payu_once_in_a_while_not_every_time(
+    shop, customer, payu
+):
+    asha, headers = customer()
+    order = placed(shop, asha, headers)
+    txnid = start(shop, headers, order)["fields"]["txnid"]
+    read(shop, headers, order)
+    asked = len(payu.asked)
+
+    for _ in range(4):
+        assert read(shop, headers, order)["payment_status"] == "pending"
+    assert payu.asked[asked:] == []  # remembered for a while
+
+    order_payments._checked.clear()
+    read(shop, headers, order)
+    assert payu.asked[asked:] == [txnid]
+
+
+def test_pressing_pay_again_after_paying_on_payu_opens_no_second_payment(
+    shop, customer, payu, db_session
+):
+    asha, headers = customer()
+    order = placed(shop, asha, headers)
+    started = start(shop, headers, order)
+    payu.says(started["fields"]["txnid"], amount=started["fields"]["amount"])
+    order_payments._checked.clear()
+
+    again = shop.client.post(f"{ORDERS}/{order['public_id']}/pay", headers=headers)
+    assert again.status_code == 409
+    assert again.json()["detail"]["code"] == "nothing_to_pay"
+    db_session.expire_all()
+    assert db_session.scalar(select(func.count()).select_from(Payment)) == 1
+
+
+def test_a_failure_payu_reports_lets_them_try_again(shop, customer, payu):
+    asha, headers = customer()
+    order = placed(shop, asha, headers)
+    started = start(shop, headers, order)
+    payu.says(started["fields"]["txnid"], status="failure", amount=started["fields"]["amount"])
+    order_payments._checked.clear()
+
+    failed = read(shop, headers, order)
+    assert (failed["status"], failed["payment_status"], failed["can_pay"]) == (
+        "awaiting_payment",
+        "failed",
+        True,
+    )
+
+
+def test_an_older_attempts_failure_does_not_unsettle_a_newer_one(shop, customer, payu, db_session):
+    asha, headers = customer()
+    order = placed(shop, asha, headers)
+    first = start(shop, headers, order)
+    second = start(shop, headers, order)
+    payu.says(first["fields"]["txnid"], status="failure", amount=first["fields"]["amount"])
+    order_payments._checked.clear()
+
+    # They are paying on the newer one right now; the order must not say "failed".
+    assert read(shop, headers, order)["payment_status"] == "pending"
+    db_session.expire_all()
+    rows = {row.provider_order_id: row.status for row in db_session.scalars(select(Payment))}
+    assert rows == {first["payment_id"]: "created", second["payment_id"]: "created"}
+
+
+def test_a_payu_capture_for_another_amount_is_not_believed(shop, customer, payu):
+    asha, headers = customer()
+    order = placed(shop, asha, headers)
+    started = start(shop, headers, order)
+    payu.says(started["fields"]["txnid"], amount="1.00")
+    order_payments._checked.clear()
+
+    assert read(shop, headers, order)["payment_status"] == "pending"
+
+
+def test_an_order_paid_on_payu_is_placed_not_cancelled_when_its_time_runs_out(
+    shop, customer, payu, db_session, outbox
+):
+    asha, headers = customer()
+    shop.stock("peace-lily", 3)
+    order = placed(shop, asha, headers)
+    started = start(shop, headers, order)
+    payu.says(started["fields"]["txnid"], amount=started["fields"]["amount"])
+    order_payments._checked.clear()
+    make_stale(db_session, 31)
+
+    # Read through the order list, which only runs the expiry sweep.
+    listed = shop.client.get(ORDERS, headers=headers).json()["items"]
+    assert [(row["status"], row["payment_status"]) for row in listed] == [("placed", "paid")]
+    assert shop.stock_of("peace-lily") == 2  # the plant stays sold
+    assert len(outbox.emails) == 1
+
+
+def test_an_order_waits_while_payu_cannot_say_then_is_cancelled(shop, customer, payu, db_session):
+    asha, headers = customer()
+    shop.stock("peace-lily", 3)
+    order = placed(shop, asha, headers)
+    start(shop, headers, order)
+    order_payments._checked.clear()
+    payu.down = True
+
+    make_stale(db_session, 31)
+    assert shop.client.get(ORDERS, headers=headers).json()["items"][0]["status"] == "awaiting_payment"
+    assert shop.stock_of("peace-lily") == 2
+
+    # Past the grace too: cancelled anyway, so the plant goes back on sale.
+    make_stale(db_session, 61)
+    order_payments._checked.clear()
+    assert shop.client.get(ORDERS, headers=headers).json()["items"][0]["status"] == "cancelled"
+    assert shop.stock_of("peace-lily") == 3
+
+
+def test_an_order_waits_while_its_payment_is_still_going_through(shop, customer, payu, db_session):
+    asha, headers = customer()
+    order = placed(shop, asha, headers)
+    started = start(shop, headers, order)
+    payu.says(started["fields"]["txnid"], status="pending", amount=started["fields"]["amount"])
+    order_payments._checked.clear()
+
+    make_stale(db_session, 31)
+    assert read(shop, headers, order)["status"] == "awaiting_payment"
+
+    payu.says(started["fields"]["txnid"], amount=started["fields"]["amount"])
+    order_payments._checked.clear()
+    assert read(shop, headers, order)["payment_status"] == "paid"
+    assert order_payments.REFUND_AFTER_CANCEL not in notes_of(db_session)
+
+
+def test_an_order_payu_never_heard_of_is_cancelled_on_time(shop, customer, payu, db_session):
+    asha, headers = customer()
+    order = placed(shop, asha, headers)
+    start(shop, headers, order)
+    order_payments._checked.clear()
+
+    make_stale(db_session, 31)
+    assert read(shop, headers, order)["status"] == "cancelled"

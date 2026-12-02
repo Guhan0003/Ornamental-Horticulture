@@ -48,6 +48,12 @@ TIMEOUT = 10.0
 
 PAYU_TEST_URL = "https://test.payu.in/_payment"
 PAYU_LIVE_URL = "https://secure.payu.in/_payment"
+# PayU's server-to-server API, where `verify_payment` says how a txnid ended.
+PAYU_TEST_VERIFY_URL = "https://test.payu.in/merchant/postservice.php?form=2"
+PAYU_LIVE_VERIFY_URL = "https://info.payu.in/merchant/postservice.php?form=2"
+# Asking PayU happens while a customer waits for their order page, so it gets
+# less time than opening a payment does.
+CHECK_TIMEOUT = 5.0
 RAZORPAY_ORDERS_URL = "https://api.razorpay.com/v1/orders"
 
 # Not a description of the cart. It is a hash field, so it must stay free of
@@ -157,6 +163,18 @@ def rupees_to_paise(amount: str) -> int:
     if not dot or not whole.isdigit() or len(fraction) != 2 or not fraction.isdigit():
         raise PaymentRejected("The amount in the payment reply was not one we could read.")
     return int(whole) * 100 + int(fraction)
+
+
+def _paise_from(amount: str) -> int | None:
+    """
+    An amount PayU's verify API reports ("449.00", "449.0" or "449"), in paise.
+    None when it is not a plain amount of whole paise.
+    """
+    text = (amount or "").strip()
+    whole, dot, fraction = text.partition(".")
+    if not whole.isdigit() or (dot and not fraction.isdigit()) or len(fraction) > 2:
+        return None
+    return int(whole) * 100 + int(fraction.ljust(2, "0") or "0")
 
 
 def _same(expected: str, presented: str) -> bool:
@@ -293,7 +311,21 @@ class PaymentProvider:
     the browser's "paid" message. `verify_webhook` checks a server-to-server
     notice against the raw bytes the signature was made over. A provider that
     cannot do one of them raises rather than pretending it did.
+
+    `check` asks the provider itself how an attempt ended, for when neither the
+    browser nor the webhook came back. Only providers with `can_check` have it.
     """
+
+    can_check = False
+
+    def check(self, receipt: str) -> VerifiedPayment | None:
+        """
+        How the attempt `receipt` ended, from the provider's own records: a
+        VerifiedPayment ("captured", "failed" or "pending"), or None when the
+        provider has no payment under that id (the customer never paid).
+        Raises PaymentProviderError when the provider could not be asked.
+        """
+        raise NotImplementedError
 
     def start(
         self,
@@ -355,10 +387,84 @@ class PayUPaymentProvider(PaymentProvider):
     hash, rebuilt with our salt, matches the one PayU sent.
     """
 
-    def __init__(self, config: Settings):
+    can_check = True
+
+    def __init__(self, config: Settings, client: httpx.Client | None = None):
         self._key = config.PAYU_MERCHANT_KEY
         self._salt = config.PAYU_SALT
-        self._action = PAYU_LIVE_URL if config.PAYU_MODE == "live" else PAYU_TEST_URL
+        live = config.PAYU_MODE == "live"
+        self._action = PAYU_LIVE_URL if live else PAYU_TEST_URL
+        self._verify_url = PAYU_LIVE_VERIFY_URL if live else PAYU_TEST_VERIFY_URL
+        self._client = client
+
+    def check(self, receipt: str) -> VerifiedPayment | None:
+        """
+        PayU's `verify_payment` for one txnid. The request is signed with
+        sha512(key|command|txnid|salt); the answer comes over TLS from PayU's
+        own API, so it is believed the way a matching hash is.
+
+        "success" is captured, "failure" (and a bounced or dropped attempt) is
+        failed, "Not Found" is None, and anything else ("pending", "in
+        progress") is pending: not final, so it is neither paid nor failed.
+        """
+        command = "verify_payment"
+        data = {
+            "key": self._key,
+            "command": command,
+            "var1": receipt,
+            "hash": _sha512(f"{self._key}|{command}|{receipt}|{self._salt}"),
+        }
+        post = self._client.post if self._client is not None else httpx.post
+        try:
+            response = post(self._verify_url, data=data, timeout=CHECK_TIMEOUT)
+        except httpx.TimeoutException:
+            logger.error("PayU's verify API did not answer within %s seconds", CHECK_TIMEOUT)
+            raise PaymentProviderError("PayU did not answer.") from None
+        except httpx.HTTPError as exc:
+            logger.error("PayU's verify API could not be reached (%s)", type(exc).__name__)
+            raise PaymentProviderError("PayU could not be reached.") from None
+        if not response.is_success:
+            logger.error("PayU's verify API answered HTTP %s", response.status_code)
+            raise PaymentProviderError("PayU refused the check.")
+        try:
+            body = response.json()
+        except (json.JSONDecodeError, ValueError):
+            raise PaymentProviderError("PayU's answer could not be read.") from None
+
+        details = body.get("transaction_details") if isinstance(body, dict) else None
+        detail = details.get(receipt) if isinstance(details, dict) else None
+        if not isinstance(detail, dict):
+            # A refused request (a wrong key or hash) says so in `msg`, not here.
+            if isinstance(body, dict) and body.get("status") == 0 and not details:
+                logger.error("PayU refused the verify request: %s", str(body.get("msg"))[:120])
+                raise PaymentProviderError("PayU refused the check.")
+            return None
+        if detail.get("txnid") not in (None, "", receipt):
+            raise PaymentProviderError("PayU answered about a different payment.")
+
+        status = str(detail.get("status") or "").strip().lower()
+        if status == "not found":
+            return None
+        if status == "success":
+            outcome = "captured"
+        elif status in ("failure", "failed", "bounced", "dropped", "usercancelled"):
+            outcome = "failed"
+        else:
+            outcome = "pending"
+
+        amount_minor = _paise_from(str(detail.get("amt") or detail.get("transaction_amount") or ""))
+        if outcome == "captured" and amount_minor is None:
+            raise PaymentProviderError("PayU reported a payment with an amount we could not read.")
+        mihpayid = str(detail.get("mihpayid") or "")
+        return VerifiedPayment(
+            outcome=outcome,
+            receipt=receipt,
+            provider_payment_id="" if mihpayid.lower() == "not found" else mihpayid,
+            provider_order_id=receipt,
+            amount_minor=amount_minor,
+            method=str(detail.get("mode") or ""),
+            error_code=str(detail.get("error_code") or "")[:64] if outcome == "failed" else "",
+        )
 
     def start(
         self,
