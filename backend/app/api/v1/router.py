@@ -4,6 +4,7 @@ from app.api.v1.endpoints import (
     account,
     auth,
     media,
+    orders,
     plant_variants,
     plants,
     settings,
@@ -23,6 +24,7 @@ def build_api_router() -> APIRouter:
     api_router.include_router(auth.router, prefix="/auth", tags=["auth"])
     api_router.include_router(media.router, prefix="/media", tags=["media"])
     api_router.include_router(views.router, prefix="/views", tags=["views"])
+    api_router.include_router(orders.router, prefix="/orders", tags=["orders"])
 
     # Customers.
     api_router.include_router(account.router, prefix="/account")
