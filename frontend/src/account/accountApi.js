@@ -329,6 +329,18 @@ export const removeFromCart = (variantId) =>
 
 export const clearCart = () => authed('/cart', { method: 'DELETE' })
 
+/* ---------------- paying for the cart ---------------- */
+
+/** Open a payment for the signed-in customer's cart. The server decides the total. */
+export const startPayment = () => authed('/payments', { method: 'POST' })
+
+/** Razorpay's browser signature, checked before the payment is recorded. */
+export const confirmRazorpayPayment = (fields) =>
+  authed('/payments/razorpay/confirm', { method: 'POST', body: fields })
+
+/** This customer's payment, by the receipt. The result page trusts this, not the address bar. */
+export const getPayment = (receipt) => authed(`/payments/${encodeURIComponent(receipt)}`)
+
 export const listSaved = () => authed('/wishlist')
 
 /** `slugs`: newest first. Safe to repeat. Resolves `{items, skipped}`. */

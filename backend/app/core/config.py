@@ -25,6 +25,9 @@ PHONE_OTP_PROVIDER_KEYS = {
     "whatsapp": ("WHATSAPP_PHONE_NUMBER_ID", "WHATSAPP_ACCESS_TOKEN", "WHATSAPP_OTP_TEMPLATE"),
     "msg91": ("MSG91_AUTH_KEY", "MSG91_OTP_TEMPLATE_ID"),
 }
+# Chosen one at a time. PayU does not need Razorpay's secrets, or the reverse:
+# the validator below only asks for the keys of the provider that was named.
+PAYU_KEYS = ("PAYU_MERCHANT_KEY", "PAYU_SALT")
 RAZORPAY_KEYS = ("RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET")
 
 
@@ -162,9 +165,18 @@ class Settings(BaseSettings):
     MSG91_AUTH_KEY: str = ""
     MSG91_OTP_TEMPLATE_ID: str = ""
 
-    # "none" is allowed even with checkout on: orders are then handed to
-    # WhatsApp and paid for there (decision D4).
-    PAYMENT_PROVIDER: Literal["none", "razorpay"] = "none"
+    # "none" is the default, in every environment, including production. Orders
+    # are then handed to WhatsApp and paid for there (decision D4). Naming
+    # "payu" or "razorpay" is the whole switch; the other provider's secrets
+    # are not required, and are not read.
+    PAYMENT_PROVIDER: Literal["none", "payu", "razorpay"] = "none"
+    PAYU_MERCHANT_KEY: str = ""
+    PAYU_SALT: str = ""
+    # test talks to https://test.payu.in and moves no live money. live talks
+    # to https://secure.payu.in. The default is test so a copied example
+    # cannot point at the live gateway by accident; production refuses that
+    # combination below.
+    PAYU_MODE: Literal["test", "live"] = "test"
     RAZORPAY_KEY_ID: str = ""
     RAZORPAY_KEY_SECRET: str = ""
     RAZORPAY_WEBHOOK_SECRET: str = ""
@@ -254,14 +266,52 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
-    def _require_razorpay_keys(self) -> "Settings":
+    def _require_payment_provider(self) -> "Settings":
         """
-        Razorpay chosen without its keys would fail at the first payment, or
-        worse, be unable to check that a webhook really came from Razorpay.
-        Refused wherever it is chosen, development included.
+        The provider that was named has to be able to take a payment, and to
+        check that a reply really came from it. Checked wherever it is chosen,
+        development included, so the first customer is not the one who finds
+        out a key is missing.
+
+        The gateway has to match the machine. A production shop must not
+        silently charge PayU's test gateway, and a dev machine must not move
+        live money. The same split applies to Razorpay's key prefix. The
+        provider that was not chosen is not looked at, so its secrets can
+        stay empty.
         """
-        if self.PAYMENT_PROVIDER == "razorpay":
-            self._require_keys("PAYMENT_PROVIDER", RAZORPAY_KEYS)
+        if self.PAYMENT_PROVIDER == "none":
+            return self
+
+        if self.PAYMENT_PROVIDER == "payu":
+            self._require_keys("PAYMENT_PROVIDER", PAYU_KEYS)
+            if self.is_production and self.PAYU_MODE == "test":
+                raise ValueError(
+                    "PAYMENT_PROVIDER is 'payu' with PAYU_MODE=test, but ENVIRONMENT "
+                    "is production. A live shop must not send customers to PayU's test "
+                    "gateway. Set PAYU_MODE=live, or stay on PAYMENT_PROVIDER=none."
+                )
+            if self.ENVIRONMENT.lower() == "development" and self.PAYU_MODE == "live":
+                raise ValueError(
+                    "PAYMENT_PROVIDER is 'payu' with PAYU_MODE=live, but ENVIRONMENT "
+                    "is development. Live money must not move from a dev machine. "
+                    "Set PAYU_MODE=test, or stay on PAYMENT_PROVIDER=none."
+                )
+            return self
+
+        self._require_keys("PAYMENT_PROVIDER", RAZORPAY_KEYS)
+        key_id = self.RAZORPAY_KEY_ID
+        if self.ENVIRONMENT.lower() == "development" and not key_id.startswith("rzp_test_"):
+            raise ValueError(
+                "RAZORPAY_KEY_ID in development must start with rzp_test_. "
+                "A live key (rzp_live_) is refused here so a dev machine cannot "
+                "take live money."
+            )
+        if self.is_production and not key_id.startswith("rzp_live_"):
+            raise ValueError(
+                "RAZORPAY_KEY_ID in production must start with rzp_live_. "
+                "A test key (rzp_test_) is refused so the live shop does not "
+                "silently use Razorpay's test gateway."
+            )
         return self
 
     def _require_keys(self, choice: str, keys: tuple[str, ...]) -> None:

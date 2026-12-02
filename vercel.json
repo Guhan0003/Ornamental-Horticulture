@@ -16,7 +16,7 @@
         },
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com/gsi/style; frame-src 'self' https://accounts.google.com/gsi/; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+          "value": "default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client https://checkout.razorpay.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com/gsi/style; frame-src 'self' https://accounts.google.com/gsi/ https://checkout.razorpay.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https: https://api.razorpay.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://test.payu.in https://secure.payu.in; object-src 'none'"
         }
       ]
     },
@@ -80,8 +80,9 @@
       "source": "/:page(about|support|privacy|returns|shipping|terms)",
       "destination": "/index.html"
     },
-    { "source": "/:area(login|account|saved)", "destination": "/index.html" },
+    { "source": "/:area(login|account|saved|payment)", "destination": "/index.html" },
     { "source": "/account/:path*", "destination": "/index.html" },
+    { "source": "/payment/:path*", "destination": "/index.html" },
     {
       "source": "/:slug([a-z0-9-]+)",
       "has": [

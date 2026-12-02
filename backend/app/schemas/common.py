@@ -29,6 +29,8 @@ RESERVED_SLUGS = frozenset(
         "cart",
         "checkout",
         "orders",
+        # The page a PayU or Razorpay return lands on: /payment/<receipt>.
+        "payment",
         # The plants a shopper saved for later, signed in or not.
         "saved",
     }

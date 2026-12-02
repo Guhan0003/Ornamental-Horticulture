@@ -1310,3 +1310,43 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* Payments: a read-only list. One row is the receipt, the amount, the status,
+   the provider and when it happened, and it wraps on a phone. */
+.pay-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.pay-list__row {
+  display: grid;
+  grid-template-columns: minmax(8rem, 1.4fr) auto auto auto auto;
+  gap: 0.75rem 1rem;
+  align-items: baseline;
+  padding: 0.85rem 1rem;
+  border: 1px solid rgba(242, 239, 228, 0.12);
+  border-radius: 0.75rem;
+  font-size: 0.92rem;
+}
+
+.pay-list__receipt {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.pay-list time {
+  color: var(--ink-dim);
+}
+
+@media (max-width: 40rem) {
+  .pay-list__row {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .pay-list__receipt {
+    grid-column: 1 / -1;
+  }
+}

@@ -4,11 +4,13 @@ from app.api.v1.endpoints import (
     account,
     auth,
     media,
+    payment_admin,
     plant_variants,
     plants,
     settings,
     views,
 )
+from app.core.config import settings as app_settings
 
 
 def build_api_router() -> APIRouter:
@@ -26,6 +28,20 @@ def build_api_router() -> APIRouter:
 
     # Customers.
     api_router.include_router(account.router, prefix="/account")
+    # Always on, and it carries no keys: the cart reads it to decide between
+    # WhatsApp and a pay button. The routes that actually take money are not
+    # registered unless checkout is on, so a deployed shop keeps WhatsApp
+    # until the owner sets CHECKOUT_ENABLED.
+    api_router.include_router(payment_admin.public_router, prefix="/payments", tags=["payments"])
+    api_router.include_router(
+        payment_admin.admin_router, prefix="/admin/payments", tags=["admin: payments"]
+    )
+    if app_settings.CHECKOUT_ENABLED:
+        from app.api.v1.endpoints.account.payments import router as payment_router
+
+        api_router.include_router(
+            payment_router, prefix="/account/payments", tags=["account: payments"]
+        )
     # A plant's sizes: read by the cart, set from the dashboard.
     api_router.include_router(
         plant_variants.router, prefix="/plants", tags=["plants: sizes"]

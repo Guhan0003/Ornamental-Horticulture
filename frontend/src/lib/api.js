@@ -341,6 +341,15 @@ export const saveSettings = (data) =>
 /** How often each plant has been looked at. Admin only. */
 export const listViewCounts = (days = 30) => request(`/views?days=${days}`, { auth: true })
 
+/**
+ * Which payment provider the shop is using, if checkout is on at all.
+ * No keys. A failure leaves the cart on WhatsApp.
+ */
+export const getPaymentConfig = () => request('/payments/config')
+
+/** Payments the shop has taken. Admin only, and only a list. */
+export const listPayments = () => request('/admin/payments', { auth: true })
+
 /** Upload a photo; returns { url, placeholder, background, width, height, size_bytes }. */
 export function uploadImage(file) {
   const form = new FormData()

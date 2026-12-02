@@ -19,6 +19,7 @@ export default function AdminLayout() {
           </NavLink>
           <NavLink to="/admin/new">Add plant</NavLink>
           <NavLink to="/admin/settings">Settings</NavLink>
+          <NavLink to="/admin/payments">Payments</NavLink>
         </nav>
 
         <div className="admin__account">

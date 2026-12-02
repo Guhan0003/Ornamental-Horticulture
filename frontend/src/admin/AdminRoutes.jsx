@@ -9,6 +9,7 @@ import AllPlants from './pages/AllPlants.jsx'
 import AddPlant from './pages/AddPlant.jsx'
 import EditPlant from './pages/EditPlant.jsx'
 import Settings from './pages/Settings.jsx'
+import Payments from './pages/Payments.jsx'
 
 /**
  * The public pages are cream; the dashboard keeps its dark forest palette. This
@@ -55,6 +56,7 @@ export default function AdminRoutes() {
           <Route path="new" element={<AddPlant />} />
           <Route path="plants/:slug" element={<EditPlant />} />
           <Route path="settings" element={<Settings />} />
+          <Route path="payments" element={<Payments />} />
         </Route>
 
         <Route path="*" element={<Navigate to="/admin" replace />} />

@@ -23,6 +23,7 @@ const AccountRoutes = lazy(() => import('./account/AccountRoutes.jsx'))
 const LoginPage = lazy(() => import('./account/signin/LoginPage.jsx'))
 // Saved plants, for guests and customers alike, opened from the ♡ pill or the cart.
 const SavedPage = lazy(() => import('./cart/SavedPage.jsx'))
+const PaymentResult = lazy(() => import('./cart/PaymentResult.jsx'))
 
 const accountFallback = <div className="account-loading">Loading…</div>
 
@@ -84,6 +85,16 @@ export default function App() {
           element={
             <Suspense fallback={accountFallback}>
               <SavedPage />
+            </Suspense>
+          }
+        />
+
+        {/* a payment's receipt. Reserved so no plant can be named "payment". */}
+        <Route
+          path="/payment/:receipt"
+          element={
+            <Suspense fallback={accountFallback}>
+              <PaymentResult />
             </Suspense>
           }
         />

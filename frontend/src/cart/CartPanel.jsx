@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Glyph } from '../components/ContactButton.jsx'
 import * as api from '../lib/api.js'
@@ -11,6 +11,11 @@ import { MAX_ITEMS, MAX_QTY, totals } from './lines.js'
 import { Heart } from './SaveButton.jsx'
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
+
+// Loaded only once the shop is actually taking payment, so a WhatsApp cart
+// never downloads it, and Razorpay's script is not among what it downloads
+// until that provider is the one selected.
+const PayActions = lazy(() => import('./PayActions.jsx'))
 
 /**
  * The cart's sheet: the plants, how many of each, what is wrong with any of
@@ -41,6 +46,7 @@ export default function CartPanel({ returnFocusTo }) {
   const [rendered, setRendered] = useState(open)
   const [draft, setDraft] = useState(() => savedPincode() ?? '')
   const [confirmingClear, setConfirmingClear] = useState(false)
+  const [paymentConfig, setPaymentConfig] = useState(null)
 
   const pincode = isPincode(draft) ? draft : null
   const sum = useMemo(() => totals(items), [items])
@@ -107,6 +113,29 @@ export default function CartPanel({ returnFocusTo }) {
       cancelled = true
     }
   }, [open, mode])
+
+  // Which way this cart can be paid for. Until it arrives, and whenever the
+  // provider is none or checkout is off, the cart stays the WhatsApp one.
+  useEffect(() => {
+    if (!open) return
+    let cancelled = false
+    api
+      .getPaymentConfig()
+      .then((config) => {
+        if (!cancelled) setPaymentConfig(config)
+      })
+      .catch(() => {
+        if (!cancelled) setPaymentConfig({ checkout_enabled: false, provider: 'none' })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [open])
+
+  const paymentsOn = Boolean(
+    paymentConfig?.checkout_enabled && paymentConfig.provider && paymentConfig.provider !== 'none',
+  )
+  const canPay = sum.priced > 0 && sum.unpriced === 0 && items.every((item) => !item.problems?.length)
 
   if (!rendered) return null
 
@@ -229,17 +258,36 @@ export default function CartPanel({ returnFocusTo }) {
                 </p>
               )}
 
+              {paymentsOn && (
+                <Suspense fallback={null}>
+                  <PayActions
+                    mode={mode}
+                    provider={paymentConfig.provider}
+                    total={sum.priced > 0 ? formatPrice(sum.total, sum.currency) : ''}
+                    canPay={canPay}
+                  />
+                </Suspense>
+              )}
+
               {action ? (
-                <a className="my-list__send" href={action.href} target="_blank" rel="noreferrer" onClick={sent}>
-                  <Glyph name="whatsapp" className="my-list__send-icon" />
-                  Send {sum.plants === 1 ? 'my plant' : `my ${sum.plants} plants`} on WhatsApp
-                </a>
+                paymentsOn ? (
+                  <a className="my-list__saved-link" href={action.href} target="_blank" rel="noreferrer" onClick={sent}>
+                    or send on WhatsApp
+                  </a>
+                ) : (
+                  <a className="my-list__send" href={action.href} target="_blank" rel="noreferrer" onClick={sent}>
+                    <Glyph name="whatsapp" className="my-list__send-icon" />
+                    Send {sum.plants === 1 ? 'my plant' : `my ${sum.plants} plants`} on WhatsApp
+                  </a>
+                )
               ) : (
                 <p className="my-list__note">
                   Everything in the cart is sold out right now. Take those out, or add something else.
                 </p>
               )}
-              <p className="my-list__hint">Typed into WhatsApp for you. Nothing is charged here.</p>
+              {!paymentsOn && (
+                <p className="my-list__hint">Typed into WhatsApp for you. Nothing is charged here.</p>
+              )}
               {savedCount > 0 && (
                 <Link className="my-list__saved-link" to="/saved">
                   <Heart filled /> Your saved plants ({savedCount})
