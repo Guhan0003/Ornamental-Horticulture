@@ -38,7 +38,11 @@ NUMBER = re.compile(r"^SW-\d{6}-\d{4}$")
 
 @pytest.fixture(autouse=True)
 def pay_on_confirmation(monkeypatch):
-    """Mode `none` unless a test says otherwise, whatever the developer's .env says."""
+    """
+    Checkout on, mode `none`, unless a test says otherwise, whatever the
+    developer's .env says.
+    """
+    monkeypatch.setattr(settings, "CHECKOUT_ENABLED", True)
     monkeypatch.setattr(settings, "PAYMENT_PROVIDER", "none")
     monkeypatch.setattr(settings, "ENVIRONMENT", "development")
 
@@ -583,7 +587,7 @@ def test_a_simulated_payment_that_succeeds(shop, customer, simulated, db_session
     assert started.status_code == 200, started.text
     payment = started.json()
     assert payment["mode"] == "simulated"
-    assert payment["payment_id"].startswith("sim_order_")
+    assert re.fullmatch(r"sw[0-9a-f]{20}", payment["payment_id"])
     assert (payment["amount_minor"], payment["currency"]) == (39900, "INR")
     # Opening the page again hands back the same attempt.
     assert shop.client.post(f"{url}/pay", headers=headers).json()["payment_id"] == payment["payment_id"]

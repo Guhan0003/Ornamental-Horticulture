@@ -369,8 +369,15 @@ export const listOrders = (cursor = null) => authed(cursor ? `/orders?cursor=${e
 
 export const getOrder = (publicId) => authed(order(publicId))
 
-/** Open a payment (or get the one already open): `{mode, payment_id, amount_minor, currency}`. */
+/**
+ * Open a payment: `{mode, payment_id, amount_minor, currency}`, plus PayU's
+ * `action` and signed `fields` for the browser to post there (orders/payu.js).
+ */
 export const startPayment = (publicId) => authed(`${order(publicId)}/pay`, { method: 'POST' })
+
+/** Razorpay checkout's three values, checked on the server before the order is paid. */
+export const confirmRazorpayPayment = (publicId, fields) =>
+  authed(`${order(publicId)}/pay/razorpay`, { method: 'POST', body: fields })
 
 /** The test payment page's buttons: `outcome` is 'success' or 'failure'. Resolves the order. */
 export const simulatePayment = (publicId, paymentId, outcome) =>

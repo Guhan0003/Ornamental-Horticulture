@@ -169,6 +169,7 @@ def for_admin(db: Session, order: Order) -> dict:
                 "status": payment.status,
                 "provider_order_id": payment.provider_order_id,
                 "provider_payment_id": payment.provider_payment_id,
+                "method": payment.method,
                 "failure_reason": payment.failure_reason,
                 "created_at": payment.created_at,
                 "updated_at": payment.updated_at,

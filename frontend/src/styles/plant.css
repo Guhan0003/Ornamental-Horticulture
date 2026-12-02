@@ -1133,52 +1133,6 @@ body.is-plant {
   text-wrap: pretty;
 }
 
-/* ---------- footer ---------- */
-
-.pl-footer__photos {
-  max-width: 24rem;
-  margin: 0.9rem 0 0;
-  font-family: 'Inter', system-ui, sans-serif;
-  font-weight: 400;
-  font-size: 0.78rem;
-  line-height: 1.5;
-  text-align: center;
-  color: var(--pl-muted);
-}
-
-.pl-footer__photos a {
-  color: var(--pl-leaf);
-  text-underline-offset: 0.18em;
-}
-
-.pl-footer {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.2rem;
-  padding-top: 2rem;
-  border-top: 1px solid var(--pl-line);
-  font-family: 'Fraunces', Georgia, serif;
-  font-weight: 600;
-  font-size: 1rem;
-}
-
-.pl-footer__leaf {
-  width: 1.5rem;
-  height: 1.5rem;
-  margin-bottom: 0.3rem;
-  color: var(--pl-leaf);
-}
-
-.pl-footer__sub {
-  font-family: 'Inter', -apple-system, sans-serif;
-  font-weight: 400;
-  font-size: 0.72rem;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--pl-muted);
-}
-
 /* ---------- you may also like ---------- */
 
 .pl-also {

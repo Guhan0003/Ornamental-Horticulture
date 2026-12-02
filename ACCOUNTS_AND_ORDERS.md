@@ -23,11 +23,12 @@ that ships *dark* behind a switch, so `main` can take it without the live shop c
 
 1. **Reading stays free.** Nobody is asked to sign in to look at a plant or build a cart.
    Sign-in is asked for at checkout, and for order history and addresses.
-2. **Unfinished modules ship dark.** Customer accounts and orders are always on (no
-   switch; the owner removed `CHECKOUT_ENABLED`). How an order is paid for is
-   `PAYMENT_PROVIDER`: `none` (paid on confirmation), `simulated` (a test payment step,
-   refused in production) or `razorpay` (M5). The account code is still lazy-loaded, so a
-   plant page's first load stays light.
+2. **Unfinished modules ship dark.** Customer accounts are always on. Ordering on the
+   site is `CHECKOUT_ENABLED` (default off: the cart offers WhatsApp only, and checkout
+   answers 503). How an order is paid for is `PAYMENT_PROVIDER`: `none` (paid on
+   confirmation), `payu` (what the shop uses), `razorpay` (built, unused) or `simulated`
+   (a test payment step, refused in production). The account code is still lazy-loaded,
+   so a plant page's first load stays light.
 3. **The server decides the price.** The cart and checkout re-read prices and stock from
    the database. The baked catalogue and the phone's copy are only for display.
 4. **Providers sit behind an interface.** Email, phone OTP, payments and shipping each
@@ -49,7 +50,7 @@ that ships *dark* behind a switch, so `main` can take it without the live shop c
 | Phone OTP | **WhatsApp authentication template** (Meta Cloud API) | about ₹0.12 per code | No DLT registration, the customer already talks to the shop there, and it costs about half as much as SMS. Needs Meta Business verification and an approved template. |
 | Phone OTP fallback | MSG91 SMS | about ₹0.18–0.25 per SMS + GST | Needs **TRAI DLT registration** (entity, sender ID, template) first: one to three weeks of paperwork. Firebase phone auth avoids DLT but costs about $0.07 per SMS in India, after 10 free a day. |
 | Local testing of all of it | `console` provider | **Free** | The code is printed in the backend terminal. Nothing needs signing up for before we start. |
-| Payments | Razorpay Standard Checkout | No setup fee; 2% + GST per payment | Test mode works without KYC. Live mode needs KYC plus live terms, privacy, refund and shipping pages, which the site already has. |
+| Payments | PayU hosted checkout. Razorpay Standard Checkout stays in the code, unused until `PAYMENT_PROVIDER=razorpay` | PayU’s own rate on the verified account | Switching provider is `PAYMENT_PROVIDER` (`none`, `payu`, `razorpay`). Default `none`, so the live shop keeps WhatsApp. |
 | Hosting | Amplify, Lightsail, RDS, S3 | the current AWS account | The shop, API, database and photos are already there. See [DEPLOY.md](DEPLOY.md). |
 
 Prices change; check the providers' own pages before budgeting:
@@ -89,7 +90,9 @@ the account page either way.
 
 **The shop's content security policy must allow Google's button:**
 `https://accounts.google.com/gsi/client` in `script-src`, `frame-src` and `style-src`.
-Razorpay later needs `https://checkout.razorpay.com` and `api.razorpay.com`.
+Razorpay, if it is switched on later, needs `https://checkout.razorpay.com` in `script-src`
+and `frame-src`, and `https://api.razorpay.com` in `connect-src`. PayU is a top-level
+form POST, so `form-action` allows `https://test.payu.in` and `https://secure.payu.in`.
 
 **Cart.** A guest's cart lives on the phone, exactly where My list lives now; My list
 *becomes* the cart (same store, same limits, same rules file). At sign-in the phone's
@@ -144,20 +147,40 @@ allowed moves are one table in code, tested; nothing jumps a status directly.
 the order with `channel = whatsapp` and status `pending_confirmation`, then open WhatsApp
 with the order number. The shop confirms it in the dashboard. That keeps the way the shop
 sells today, gives the customer a real order page from day one, and gives us real data
-before Razorpay is switched on.
+before a payment provider is switched on.
 
 ### Payments (module 4)
 
+PayU is the provider the shop uses. Razorpay Standard Checkout stays implemented
+in `app/services/providers/payments.py` and is unused until `PAYMENT_PROVIDER=razorpay`.
+Switching is that one setting, not a rewrite. A payment always belongs to an order:
+the customer places the order at checkout, then pays for it. `CHECKOUT_ENABLED` off
+(the default) keeps the cart on WhatsApp; the live shop takes payment only once it is
+on with `PAYMENT_PROVIDER=payu`, `PAYU_MODE=live` and PayU's production key and salt.
+
 | Table | Columns |
 |---|---|
-| `payments` | `id`, `order_id`, `provider`, `provider_order_id`, `provider_payment_id`, `amount_minor`, `currency`, `status` (`created` / `authorized` / `captured` / `failed` / `refunded`), `method` (UPI, card…), `error_code`, `created_at`, `updated_at` |
+| `payments` | one row per attempt (migration 0011, with the orders): `id`, `order_id` (FK, cascade), `provider` (`payu` / `razorpay` / `simulated` / `manual`), `provider_order_id` (unique; PayU’s txnid, ours, `sw` + 20 hex, new for every attempt), `provider_payment_id` (PayU’s mihpayid, or Razorpay’s payment id), `amount_minor`, `currency`, `status` (`created` / `succeeded` / `failed`), `method`, `failure_reason`, `created_at`, `updated_at` |
 | `payment_events` | `id`, `provider`, `event_id` (unique), `type`, `payload` (JSON), `received_at`, `processed_at` |
-| `refunds` | `id`, `payment_id`, `amount_minor`, `status`, `provider_refund_id`, `reason`, `created_by`, `created_at` |
+| `refunds` | later, with the refund work in M5. Not part of the provider. |
 
-Flow: the server creates a Razorpay order for the exact total, the browser opens
-Razorpay's own checkout (card and UPI details never reach our server), the browser
-reports success, the server **verifies the signature**, and the webhook confirms it again.
-Either one can confirm the order; the second one is a no-op.
+Money stays integer paise until the PayU boundary, where it becomes a two-decimal
+rupee string (`"100.00"`), never a float. Card, UPI and netbanking details never
+reach this server: PayU is a hosted form POST, Razorpay is Standard Checkout.
+
+Flow: the order is placed `awaiting_payment` at the price checkout showed. "Pay" opens
+a new attempt for the order's total and posts PayU's signed form; PayU posts the
+browser back to `/api/v1/payments/payu/return`, which redirects to the order's page,
+and PayU's webhook (`/api/v1/payments/payu/webhook`) reports the same result
+server to server. PayU’s reply is trusted only after the SHA-512 hash matches
+(`success` only then; a missing or wrong hash is not a success), and only for the
+amount we started. Every believed result goes through one function
+(`app/services/orders/payments.py: apply`), so the return and the webhook can both
+arrive and the order is paid once and emailed once. A payment that arrives after the
+order expired (30 minutes) is kept, the order stays cancelled, and its timeline says
+"Refund due". Razorpay’s browser signature and its webhook are both HMAC-SHA256, the
+webhook over the raw body. A webhook for the provider that is not selected is 404,
+and each webhook event is stored and processed once.
 
 ### Shipping, returns, support (modules 5–7)
 
@@ -303,9 +326,13 @@ size picker reads `/plants/{slug}/variants` live and shows only for a plant with
 - [ ] Admin Orders tab
 
 **M5 — Payments**
-- [ ] Razorpay test mode: create order, checkout, signature check, webhook, idempotent confirm
+- [x] PayU hosted checkout is the provider the shop will use; Razorpay Standard Checkout is implemented and left unused until `PAYMENT_PROVIDER=razorpay`
+- [x] The switches: `CHECKOUT_ENABLED` (default off, WhatsApp only) and `PAYMENT_PROVIDER` (`none` / `payu` / `razorpay`, `simulated` in development)
+- [x] Pay for an order on PayU: signed form, return, webhook, failure and retry, late payment kept for a refund; PayU hash (including `additionalCharges`) and the Razorpay signatures verified; idempotent
+- [x] Dashboard Payments list (order, amount, status, method, PayU id)
+- [x] Content security policy: Razorpay’s script and frame, PayU’s form POST
+- [ ] The API on HTTPS before live keys
 - [ ] Stock reservations and the expiry cron; refunds from the dashboard
-- [ ] Content security policy for Razorpay; the API on HTTPS before live keys
 
 **M6 — Shipping, cancellation, returns**
 - [ ] Shipments with tracking, courier integration

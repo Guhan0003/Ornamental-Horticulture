@@ -5,17 +5,21 @@ Checkout and the customer's orders, under /api/v1/account.
     POST /orders                           place it (201; 200 for the same attempt again)
     GET  /orders                           theirs, newest first
     GET  /orders/{public_id}               one, with its timeline
-    POST /orders/{public_id}/pay           start paying (simulated now, Razorpay in M5)
-    POST /orders/{public_id}/pay/simulate  the test payment page's buttons
+    POST /orders/{public_id}/pay           start paying: PayU's signed form, or a test attempt
+    POST /orders/{public_id}/pay/simulate  the test payment page's buttons (development)
+    POST /orders/{public_id}/pay/razorpay  Razorpay's "paid" message (built, unused)
     POST /orders/{public_id}/cancel
 
+PayU's reply comes back to /payments/payu/return (endpoints/payments.py).
 The rules are in app/services/orders/.
 """
 
-from fastapi import APIRouter, Query, Response, status
+from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 
 from app.api.deps import CurrentCustomer, DbSession
 from app.api.v1.endpoints.account.private import PrivateRoute
+from app.api.v1.endpoints.payments import payu_return_url
+from app.core.config import settings
 from app.schemas.order import (
     CheckoutPreview,
     CheckoutPreviewRequest,
@@ -26,6 +30,7 @@ from app.schemas.order import (
     PaymentSimulate,
     PaymentStart,
 )
+from app.schemas.payment import RazorpayConfirm
 from app.services.orders import cancelling, checkout, payments, queries, views
 
 checkout_router = APIRouter(route_class=PrivateRoute)
@@ -86,14 +91,15 @@ def read_order(public_id: str, db: DbSession, user: CurrentCustomer):
     return views.for_customer(db, _own(db, user, public_id))
 
 
-@router.post("/{public_id}/pay", response_model=PaymentStart)
-def start_payment(public_id: str, db: DbSession, user: CurrentCustomer):
+@router.post("/{public_id}/pay", response_model=PaymentStart, response_model_exclude_none=True)
+def start_payment(public_id: str, request: Request, db: DbSession, user: CurrentCustomer):
     """
-    Open a payment for an order awaiting one (or hand back the one already open).
-    409 payments_off when the shop takes no online payments; 409 nothing_to_pay
-    when the order is not awaiting payment.
+    Open a payment for an order awaiting one. For PayU: `action` and the signed
+    `fields` the browser posts there. 409 payments_off when the shop takes no
+    online payments; 409 nothing_to_pay when the order is not awaiting payment;
+    502 provider_unavailable when the provider could not open one.
     """
-    return payments.start(db, _own(db, user, public_id))
+    return payments.start(db, _own(db, user, public_id), return_url=payu_return_url(request))
 
 
 @router.post("/{public_id}/pay/simulate", response_model=OrderRead)
@@ -104,6 +110,15 @@ def simulate_payment(public_id: str, data: PaymentSimulate, db: DbSession, user:
     payment with payment_status "failed", to try again.
     """
     order = payments.simulate(db, _own(db, user, public_id), data.payment_id, data.outcome)
+    return views.for_customer(db, order)
+
+
+@router.post("/{public_id}/pay/razorpay", response_model=OrderRead)
+def confirm_razorpay(public_id: str, data: RazorpayConfirm, db: DbSession, user: CurrentCustomer):
+    """Razorpay checkout's "paid" message. 400 payment_unverified when the signature fails."""
+    if settings.PAYMENT_PROVIDER != "razorpay":
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
+    order = payments.confirm_razorpay(db, _own(db, user, public_id), data.model_dump())
     return views.for_customer(db, order)
 
 

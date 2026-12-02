@@ -245,3 +245,18 @@ export function orderHeadline(order) {
   if (order.payment_status === 'due') return 'We’ll confirm your order and the delivery charges, then collect the payment.'
   return 'We’ve got your order and will keep you posted.'
 }
+
+/**
+ * What the order page says when PayU sends the customer back to it. Read from
+ * the order as the server has it, never from anything in the address.
+ */
+export function returnNotice(order) {
+  if (order.payment_status === 'paid') {
+    return order.status === 'cancelled'
+      ? 'Your payment arrived after this order was cancelled, so we’ll refund it. Message us on WhatsApp if you have questions.'
+      : `Payment received · ${order.number}`
+  }
+  if (order.payment_status === 'failed') return 'Your payment didn’t go through. Nothing was charged. You can try again.'
+  if (order.status === 'cancelled') return 'This order was cancelled before the payment went through.'
+  return 'We haven’t had word of your payment yet. If money left your account, it will show here shortly.'
+}

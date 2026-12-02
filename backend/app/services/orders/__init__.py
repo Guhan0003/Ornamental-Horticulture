@@ -7,7 +7,7 @@ The routes stay thin; the rules live here, one module each:
 - statuses.py   the allowed moves, and the one function that makes a move
 - stock.py      taking counted stock at placement, giving it back on cancel
 - checkout.py   the review page's preview, and placing the order
-- payments.py   paying (simulated now, Razorpay in M5) and marking paid by hand
+- payments.py   paying (PayU; a simulated provider for development) and marking paid by hand
 - cancelling.py customer and admin cancels, and unpaid orders that waited too long
 - queries.py    finding orders: one customer's, and the dashboard's lists and counts
 - views.py      what the API returns for an order

@@ -45,6 +45,7 @@ export default function CartPanel({ returnFocusTo }) {
   const [rendered, setRendered] = useState(open)
   const [draft, setDraft] = useState(() => savedPincode() ?? '')
   const [confirmingClear, setConfirmingClear] = useState(false)
+  const [paymentConfig, setPaymentConfig] = useState(null)
 
   const pincode = isPincode(draft) ? draft : null
   const sum = useMemo(() => totals(items), [items])
@@ -111,6 +112,26 @@ export default function CartPanel({ returnFocusTo }) {
       cancelled = true
     }
   }, [open, mode])
+
+  // Whether the shop takes orders here (CHECKOUT_ENABLED). Until the answer
+  // arrives, and if it can't be had, the cart offers WhatsApp only.
+  useEffect(() => {
+    if (!open) return
+    let cancelled = false
+    api
+      .getPaymentConfig()
+      .then((config) => {
+        if (!cancelled) setPaymentConfig(config)
+      })
+      .catch(() => {
+        if (!cancelled) setPaymentConfig({ checkout_enabled: false, provider: 'none' })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [open])
+
+  const checkoutOn = paymentConfig?.checkout_enabled === true
 
   if (!rendered) return null
 
@@ -241,7 +262,7 @@ export default function CartPanel({ returnFocusTo }) {
                 </p>
               )}
 
-              <OrderHere state={orderHereState(items)} onOrder={orderHere} />
+              {checkoutOn && <OrderHere state={orderHereState(items)} onOrder={orderHere} />}
               {action ? (
                 <a className="my-list__send my-list__send--whatsapp" href={action.href} target="_blank" rel="noreferrer" onClick={sent}>
                   <Glyph name="whatsapp" className="my-list__send-icon" />
@@ -252,7 +273,11 @@ export default function CartPanel({ returnFocusTo }) {
                   Everything in the cart is sold out right now. Take those out, or add something else.
                 </p>
               )}
-              <p className="my-list__hint">WhatsApp: your list is typed into a message for you.</p>
+              <p className="my-list__hint">
+                {checkoutOn
+                  ? 'WhatsApp: your list is typed into a message for you.'
+                  : 'Typed into WhatsApp for you. Nothing is charged here.'}
+              </p>
               {savedCount > 0 && (
                 <Link className="my-list__saved-link" to="/saved">
                   <Heart filled /> Your saved plants ({savedCount})

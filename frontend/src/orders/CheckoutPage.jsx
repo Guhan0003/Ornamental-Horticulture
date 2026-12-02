@@ -377,9 +377,7 @@ export default function CheckoutPage() {
               : `Place order · ${money(preview.total_minor, preview.currency)}`}
         </button>
         <p className="acct-hint ord-place__hint">
-          {preview.payment_mode === 'simulated'
-            ? 'Next: a test payment page. No real money moves.'
-            : 'Nothing is charged now. We’ll confirm your order and the delivery charges, then collect the payment.'}
+          {placeHint(preview.payment_mode)}
         </p>
       </div>
     </AccountPage>
@@ -476,4 +474,12 @@ function NoteField({ value, onChange, disabled }) {
       </p>
     </div>
   )
+}
+
+/** What happens after "Place order", by how the shop takes payment. */
+function placeHint(mode) {
+  if (mode === 'payu') return 'Next: you pay on PayU’s secure page, by UPI, card or netbanking.'
+  if (mode === 'razorpay') return 'Next: you pay in Razorpay’s secure window.'
+  if (mode === 'simulated') return 'Next: a test payment page. No real money moves.'
+  return 'Nothing is charged now. We’ll confirm your order and the delivery charges, then collect the payment.'
 }

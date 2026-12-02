@@ -3,7 +3,7 @@ import Icon from './Icon.jsx'
 import Leaf from './Leaf.jsx'
 import PhotoLine from './PhotoLine.jsx'
 import { Glyph } from './ContactButton.jsx'
-import { BLURB, FOOTER_LINKS, PROMISES, SUPPORT_HOURS } from '../data/pages.js'
+import { BLURB, FOOTER_LINKS, PROMISES } from '../data/pages.js'
 import { digitsOf } from '../lib/contact.js'
 import { useContact } from '../lib/contactStore.js'
 import { realPhotoAction } from '../lib/commerce.js'
@@ -110,10 +110,8 @@ export default function SiteFooter() {
 
       <div className="site-footer__legal">
         <PhotoLine className="site-footer__photos" action={realPhotoAction(null)} />
-        <small>
-          © {new Date().getFullYear()} {contact.name}
-        </small>
       </div>
+      <p className="site-footer__copy">© {new Date().getFullYear()} {contact.name}</p>
     </footer>
   )
 }
@@ -178,8 +176,6 @@ export function contactLines(details) {
       external: true,
     })
   }
-
-  list.push({ key: 'hours', label: 'Customer support:', value: SUPPORT_HOURS })
 
   if (details.email) {
     list.push({

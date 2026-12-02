@@ -6,8 +6,8 @@ order waited too long for its payment.
   not once it is paid: a paid order is the shop's to cancel, because the shop
   handles the refund.
 - The shop may cancel any order not yet delivered, with a reason. A paid order
-  keeps payment_status "paid" and its event says a refund is due (real refunds
-  arrive with Razorpay in M5).
+  keeps payment_status "paid" and its event says a refund is due. The refund is
+  made from PayU's dashboard for now; refunds from here are not built yet.
 - An order awaiting payment for longer than PAYMENT_WINDOW is cancelled by the
   system the next time orders are read (no scheduler needed yet).
 

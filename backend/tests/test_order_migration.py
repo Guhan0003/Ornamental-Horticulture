@@ -15,7 +15,14 @@ from tests.test_customer_migration import count, insert, insert_user, schema_dif
 from tests.test_price_migration import BACKEND
 from tests.test_variant_migration import insert_plant, insert_variant, tables
 
-ORDER_TABLES = {"orders", "order_items", "order_events", "payments", "order_number_counters"}
+ORDER_TABLES = {
+    "orders",
+    "order_items",
+    "order_events",
+    "payments",
+    "payment_events",
+    "order_number_counters",
+}
 NOW = "2026-12-01 10:00:00"
 
 
@@ -158,7 +165,8 @@ def test_deleting_an_order_takes_its_lines_events_and_payments(at_revision_0010)
         insert(connection, "order_events", order_id=order_id, to_status="placed",
                actor="customer", note="", created_at=NOW)
         insert(connection, "payments", order_id=order_id, provider="manual", amount_minor=39900,
-               currency="INR", status="succeeded", failure_reason="", created_at=NOW, updated_at=NOW)
+               currency="INR", status="succeeded", method="", failure_reason="",
+               created_at=NOW, updated_at=NOW)
 
     with engine.begin() as connection:
         connection.execute(sa.text("DELETE FROM orders"))

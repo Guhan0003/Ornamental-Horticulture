@@ -28,7 +28,7 @@ const nearStates = sentenceList(NEAR_STATES.map((state) => state.name))
 /** The day the wording below was last changed. Shown at the top of every page. */
 export const UPDATED = '29 November 2026'
 
-/** Written out beside “Customer support” in the footer and on the support page. */
+/** Written out on the Lifetime Support page. */
 export const SUPPORT_HOURS = '24/7'
 
 /** The two lines under the shop's name in the footer. */
@@ -68,7 +68,6 @@ export const PROMISES = [
 /** The Useful Links column, in the order it is read. */
 export const FOOTER_LINKS = [
   { to: '/about', label: 'About Us' },
-  { to: '/support', label: 'Lifetime Support' },
   { to: '/privacy', label: 'Privacy Policy' },
   { to: '/returns', label: 'Return Policy' },
   { to: '/shipping', label: 'Shipping Policy' },

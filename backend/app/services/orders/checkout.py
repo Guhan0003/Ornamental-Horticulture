@@ -40,8 +40,22 @@ PHONE_REQUIRED = profile.PHONE_REQUIRED
 ADDRESS_REQUIRED = "address_required"
 NAME_REQUIRED = "name_required"
 
-# The modes a checkout can run in today. Razorpay arrives with M5.
-BUILT_MODES = ("none", "simulated")
+# The payment modes a checkout can run in.
+BUILT_MODES = ("none", "simulated", "payu", "razorpay")
+CHECKOUT_OFF = "checkout_off"
+
+
+def ensure_checkout_on() -> None:
+    """
+    503 checkout_off while CHECKOUT_ENABLED is off: the shop takes orders on
+    WhatsApp only. Orders already placed can still be read, paid and cancelled.
+    """
+    if not settings.CHECKOUT_ENABLED:
+        _refuse(
+            CHECKOUT_OFF,
+            "Ordering here isn't open yet. Please send your order on WhatsApp.",
+            http=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
 
 
 def _now() -> datetime:
@@ -173,6 +187,7 @@ def preview(db: Session, user: User, address_id: int | None = None) -> dict:
     with them, the totals, how payment will work, and what still stands in the
     way (`blockers`). `ready` is true when nothing does.
     """
+    ensure_checkout_on()
     cancelling.expire_stale(db)
     address = _address_for(db, user, address_id)
     return _build_preview(db, user, _cart_lines(db, _cart(db, user)), address)
@@ -219,6 +234,7 @@ def place(
     if repeat is not None:
         return repeat, False
 
+    ensure_checkout_on()
     mode = payment_mode()
     if mode not in BUILT_MODES:
         _refuse(
@@ -251,7 +267,9 @@ def place(
         )
 
     now = _now()
-    awaiting = mode == "simulated"
+    # Paid online (PayU, or the test provider): the order waits for its payment
+    # and is placed once paid. "none": placed now, its payment due.
+    awaiting = mode != "none"
     order = Order(
         number=numbering.allocate(db, now),
         user_id=user.id,

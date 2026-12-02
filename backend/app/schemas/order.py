@@ -173,10 +173,16 @@ class OrderList(BaseModel):
 
 class PaymentStart(BaseModel):
     mode: str
-    # The provider's id for this attempt; send it back with the outcome.
+    # The attempt's id: PayU's txnid, or Razorpay's order. The test page sends it back.
     payment_id: str
     amount_minor: int
     currency: str
+    # PayU: the address the browser posts to, and the signed fields it posts.
+    action: str | None = None
+    fields: dict[str, str] | None = None
+    # Razorpay: the public key id and the order checkout.js pays against.
+    key_id: str | None = None
+    order_id: str | None = None
 
 
 class PaymentSimulate(BaseModel):
@@ -211,6 +217,7 @@ class PaymentRead(BaseModel):
     status: str
     provider_order_id: str | None
     provider_payment_id: str | None
+    method: str
     failure_reason: str
     created_at: datetime
     updated_at: datetime

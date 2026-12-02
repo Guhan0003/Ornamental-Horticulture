@@ -1,6 +1,6 @@
-"""Orders, their lines, their timeline, their payments, and the daily order numbers
+"""Orders, their lines, their timeline, their payments, the payment webhooks, and the daily order numbers
 
-Five tables for orders (the orders contract, M4), shaped exactly like
+Six tables for orders (the orders contract, M4), shaped exactly like
 app/models/order.py:
 
 - `orders`: one order, with its address, contact, prices and totals copied in.
@@ -8,7 +8,10 @@ app/models/order.py:
 - `order_items`: one line each, a copy of the plant and size as ordered. The
   plant and size it came from are SET NULL if they are deleted later.
 - `order_events`: every change of status or payment, the order's timeline.
-- `payments`: one row per attempt to pay, or per payment recorded by hand.
+- `payments`: one row per attempt to pay (PayU, or the simulated provider in
+  development), or per payment recorded by hand. `provider_order_id` is unique:
+  a PayU reply or webhook names exactly one attempt by its txnid.
+- `payment_events`: each provider webhook accepted, kept once by its event id.
 - `order_number_counters`: the last number given out on each IST day.
 
 Purely additive: nothing existing reads these tables. Every constraint and index
@@ -159,12 +162,27 @@ def upgrade() -> None:
         sa.Column("status", sa.String(20), nullable=False),
         sa.Column("provider_order_id", sa.String(64), nullable=True),
         sa.Column("provider_payment_id", sa.String(64), nullable=True),
+        sa.Column("method", sa.String(32), nullable=False),
         sa.Column("failure_reason", sa.String(500), nullable=False),
         _when("created_at"),
         _when("updated_at"),
     )
     op.create_index("ix_payments_order_id", "payments", ["order_id"])
-    op.create_index("ix_payments_provider_order_id", "payments", ["provider_order_id"])
+    op.create_index(
+        "ix_payments_provider_order_id", "payments", ["provider_order_id"], unique=True
+    )
+
+    op.create_table(
+        "payment_events",
+        sa.Column("id", sa.Integer(), primary_key=True),
+        sa.Column("provider", sa.String(20), nullable=False),
+        sa.Column("event_id", sa.String(120), nullable=False),
+        sa.Column("type", sa.String(64), nullable=False),
+        sa.Column("payload", sa.JSON(), nullable=False),
+        _when("received_at"),
+        _when("processed_at", nullable=True),
+        sa.UniqueConstraint("event_id", name="uq_payment_events_event_id"),
+    )
 
     op.create_table(
         "order_number_counters",
@@ -176,6 +194,8 @@ def upgrade() -> None:
 def downgrade() -> None:
     # Every order goes with this. Take a backup first (scripts/backup.py).
     op.drop_table("order_number_counters")
+
+    op.drop_table("payment_events")
 
     op.drop_index("ix_payments_provider_order_id", table_name="payments")
     op.drop_index("ix_payments_order_id", table_name="payments")

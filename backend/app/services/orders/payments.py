@@ -1,42 +1,83 @@
 """
-Paying for an order, shaped for Razorpay so it drops in with M5.
+Paying for an order.
 
-Each attempt is a `payments` row. Starting one asks the provider to open a
-payment for the order's total (`create_order`), and the browser pays against the
-provider's id for it. A payment is believed only when its signature checks out
-(`verify_payment_signature`), and only then is the order paid and placed.
+Each attempt is a `payments` row, known at the provider by `provider_order_id`:
+our own receipt ("sw" + 20 hex, PayU's txnid) for PayU and the simulated
+provider, or the order Razorpay opened. Starting one asks the provider for what
+the browser needs (`start`): for PayU, a signed form the browser posts to PayU's
+page.
 
-Today the provider is either:
+A result is believed only through the provider's signature check
+(`verify_return`, `verify_webhook`), and every believed result goes through one
+function, `apply`, whichever way it arrived: PayU posting the browser back,
+PayU's webhook, Razorpay's browser message or webhook, or the test page's
+buttons. So a payment counts once however many times it is reported.
+
+What `apply` does with a capture depends on where the order is by then:
+- awaiting payment: it is paid and placed, and the "Order received" email goes.
+- cancelled (it waited past PAYMENT_WINDOW, then the money arrived anyway): it
+  stays cancelled, its stock already back on sale, and it is marked paid with
+  "Refund due" on its timeline. Money for a cancelled order is never lost.
+- already paid by another attempt: the second payment is kept and the timeline
+  says one of the two is to be refunded.
+
+The providers:
 - `none`: no online payment. The order is placed with its payment "due", and the
   shop marks it paid by hand when it collects the money (`mark_paid`).
-- `simulated`: a pretend provider (providers/payments.py). The "Pay (test)" and
-  "Fail (test)" buttons call `simulate`, which stands in for the provider's own
-  checkout page and then goes through the same confirm step Razorpay will.
+- `payu`: PayU's hosted page. What the shop uses.
+- `razorpay`: built, unused.
+- `simulated`: a pretend provider for development; "Pay (test)" and
+  "Fail (test)" sign a result the way a provider's page would (`simulate`).
 """
 
+import logging
+import re
+import secrets
 from datetime import datetime, timezone
 from typing import NoReturn
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.models.order import Order, Payment
+from app.models.order import Order, Payment, PaymentEvent
 from app.services.orders import emails
 from app.services.orders import statuses as s
-from app.services.providers.payments import SimulatedPaymentProvider, get_payment_provider
+from app.services.providers.payments import (
+    PaymentCustomer,
+    PaymentProviderError,
+    PaymentRejected,
+    SimulatedPaymentProvider,
+    VerifiedPayment,
+    get_payment_provider,
+)
+
+logger = logging.getLogger("stomatalworld.payments")
 
 PAYMENTS_OFF = "payments_off"
 NOTHING_TO_PAY = "nothing_to_pay"
 PAYMENT_CLOSED = "payment_closed"
 PAYMENT_UNVERIFIED = "payment_unverified"
+PROVIDER_UNAVAILABLE = "provider_unavailable"
 NOT_DUE = "not_due"
 
 CREATED = "created"
 SUCCEEDED = "succeeded"
 FAILED = "failed"
 MANUAL = "manual"
+
+# PayU's txnid is at most 25 characters, and it is our receipt, so it has to be
+# unique and fit. "sw" plus 20 hex characters is 22.
+RECEIPT = re.compile(r"^sw[0-9a-f]{20}$")
+
+# Providers whose page can be reopened with the same attempt. PayU refuses a
+# txnid it has already seen, so every PayU start is a new attempt.
+REUSABLE = ("simulated", "razorpay")
+
+REFUND_AFTER_CANCEL = "Payment arrived after the order was cancelled. Refund due."
+REFUND_SECOND_PAYMENT = "A second payment arrived for this order. Refund one of them."
 
 
 def _now() -> datetime:
@@ -51,11 +92,48 @@ def _not_found(what: str = "Payment") -> NoReturn:
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"{what} not found")
 
 
-def start(db: Session, order: Order) -> dict:
+def new_receipt() -> str:
+    return "sw" + secrets.token_hex(10)
+
+
+def customer_for(order: Order) -> PaymentCustomer:
     """
-    Open a payment for an order awaiting one, or hand back the one already open,
-    so a reloaded payment page does not start a second attempt. After a failed
-    attempt this opens a new one, and the order's payment is pending again.
+    The name, email and phone a hosted page shows, as they were on the order.
+
+    PayU's form and its hash both require an email. An order here does not: the
+    courier rings the mobile. Without one, the field is a placeholder built from
+    that mobile. Nothing is sent to it; it only has to be the same in the hash.
+    """
+    name = (order.contact_name or "").strip()
+    digits = "".join(ch for ch in (order.contact_phone or "") if ch.isdigit())
+    email = order.contact_email or f"{digits}@orders.stomatalworld.app"
+    return PaymentCustomer(
+        first_name=name.split()[0] if name else "Customer",
+        email=email,
+        phone=digits[-10:],
+    )
+
+
+def _open_attempt(db: Session, order: Order, mode: str) -> Payment | None:
+    if mode not in REUSABLE:
+        return None
+    return db.scalar(
+        select(Payment)
+        .where(
+            Payment.order_id == order.id,
+            Payment.status == CREATED,
+            Payment.provider == mode,
+            Payment.amount_minor == order.total_minor,
+        )
+        .order_by(Payment.id.desc())
+    )
+
+
+def start(db: Session, order: Order, *, return_url: str = "") -> dict:
+    """
+    Open a payment for an order awaiting one, and hand back what the browser
+    needs to pay it. After a failed attempt this opens a new one, and the order's
+    payment is pending again. `return_url` is where PayU posts the browser back.
     """
     mode = settings.PAYMENT_PROVIDER
     if mode == "none":
@@ -68,28 +146,36 @@ def start(db: Session, order: Order) -> dict:
     if order.status != s.AWAITING_PAYMENT or order.payment_provider != mode:
         _refuse(NOTHING_TO_PAY, "There is nothing to pay on this order.")
 
-    payment = db.scalar(
-        select(Payment)
-        .where(
-            Payment.order_id == order.id,
-            Payment.status == CREATED,
-            Payment.provider == mode,
-            Payment.amount_minor == order.total_minor,
+    provider = get_payment_provider()
+    payment = _open_attempt(db, order, mode)
+    receipt = payment.provider_order_id if payment else new_receipt()
+    try:
+        started = provider.start(
+            order.total_minor,
+            order.currency,
+            receipt,
+            customer_for(order),
+            return_url=return_url,
+            order_id=payment.provider_order_id if payment and mode == "razorpay" else "",
         )
-        .order_by(Payment.id.desc())
-    )
+    except PaymentProviderError:
+        db.rollback()
+        _refuse(
+            PROVIDER_UNAVAILABLE,
+            "The payment service did not answer. Nothing was charged. Please try again.",
+            http=status.HTTP_502_BAD_GATEWAY,
+        )
+
     if payment is None:
         now = _now()
-        opened = get_payment_provider().create_order(
-            order.total_minor, order.currency, receipt=order.number
-        )
         payment = Payment(
             order_id=order.id,
             provider=mode,
             amount_minor=order.total_minor,
             currency=order.currency,
             status=CREATED,
-            provider_order_id=opened["id"],
+            # Razorpay's attempt is known by the order it opened; the others by our receipt.
+            provider_order_id=started.order_id or receipt,
             created_at=now,
             updated_at=now,
         )
@@ -99,49 +185,202 @@ def start(db: Session, order: Order) -> dict:
             order.updated_at = now
             s.record(db, order, actor=s.CUSTOMER, note="Trying the payment again.", now=now)
     db.commit()
-    return {
+
+    body = {
         "mode": mode,
         "payment_id": payment.provider_order_id,
         "amount_minor": payment.amount_minor,
         "currency": payment.currency,
     }
+    if started.provider == "payu":
+        body["action"] = started.action
+        body["fields"] = dict(started.fields)
+    elif started.provider == "razorpay":
+        body["key_id"] = started.key_id
+        body["order_id"] = started.order_id
+    return body
 
 
-def confirm(
-    db: Session, order: Order, payment: Payment, provider_payment_id: str, signature: str
-) -> None:
+def _find(db: Session, verified: VerifiedPayment) -> Payment | None:
+    for key in (verified.receipt, verified.provider_order_id):
+        if key:
+            found = db.scalar(select(Payment).where(Payment.provider_order_id == key))
+            if found is not None:
+                return found
+    return None
+
+
+def apply(db: Session, verified: VerifiedPayment) -> Order | None:
     """
-    The provider says this attempt was paid. Believed only with a good signature;
-    then the payment succeeds and the order is paid and placed. Caller commits.
+    Write a believed result onto the attempt it names, and its order. Returns the
+    order, or None when no attempt has that id. Safe to repeat: an attempt that
+    has succeeded stays succeeded, whatever arrives after. Caller commits.
+
+    A capture for an amount other than the attempt's is refused (PaymentRejected)
+    and changes nothing.
     """
-    if not get_payment_provider().verify_payment_signature(
-        payment.provider_order_id, provider_payment_id, signature
-    ):
-        _refuse(PAYMENT_UNVERIFIED, "We couldn't confirm that payment.", http=status.HTTP_400_BAD_REQUEST)
+    payment = _find(db, verified)
+    if payment is None:
+        logger.warning("A verified payment result named no attempt we know")
+        return None
+    order = s.lock(db, payment.order_id)
+    if payment.status == SUCCEEDED or verified.outcome == "pending":
+        return order
+
     now = _now()
-    payment.status = SUCCEEDED
-    payment.provider_payment_id = provider_payment_id
+    if verified.outcome == "captured":
+        if verified.amount_minor is not None and verified.amount_minor != payment.amount_minor:
+            logger.error("Payment for order %s came back for a different amount", order.number)
+            raise PaymentRejected("The amount did not match the payment we started.")
+        payment.status = SUCCEEDED
+        payment.failure_reason = ""
+        payment.provider_payment_id = verified.provider_payment_id or payment.provider_payment_id
+        payment.method = (verified.method or "")[:32]
+        payment.updated_at = now
+        _captured(db, order, now)
+        return order
+
+    # A signed failure. One for an attempt already closed changes nothing.
+    if payment.status != CREATED:
+        return order
+    payment.status = FAILED
+    payment.failure_reason = (verified.error_code or "Payment failed.")[:500]
+    payment.provider_payment_id = verified.provider_payment_id or payment.provider_payment_id
+    payment.method = (verified.method or "")[:32]
     payment.updated_at = now
+    if order.status == s.AWAITING_PAYMENT and order.payment_status != s.PAID:
+        order.payment_status = s.FAILED
+        order.updated_at = now
+        s.record(db, order, actor=s.PAYMENT, note="Payment failed. You can try again.", now=now)
+    return order
+
+
+def _captured(db: Session, order: Order, now: datetime) -> None:
+    if order.status == s.AWAITING_PAYMENT:
+        order.payment_status = s.PAID
+        order.paid_at = now
+        s.move(db, order, s.PLACED, actor=s.PAYMENT, note="Payment received.", now=now)
+        return
+    if order.payment_status == s.PAID:
+        logger.error("Order %s was paid twice", order.number)
+        s.record(db, order, actor=s.PAYMENT, note=REFUND_SECOND_PAYMENT, now=now)
+        return
+    # Cancelled while the customer was paying (the payment window ran out). The
+    # stock is back on sale, so the order is not revived; the money is recorded
+    # and the shop refunds it.
+    logger.error("Order %s was paid after it was cancelled", order.number)
     order.payment_status = s.PAID
     order.paid_at = now
-    s.move(db, order, s.PLACED, actor=s.PAYMENT, note="Payment received.", now=now)
-
-
-def fail(db: Session, order: Order, payment: Payment, reason: str) -> None:
-    """The attempt failed. The order keeps waiting, and may be paid again. Caller commits."""
-    now = _now()
-    payment.status = FAILED
-    payment.failure_reason = reason[:500]
-    payment.updated_at = now
-    order.payment_status = s.FAILED
     order.updated_at = now
-    s.record(db, order, actor=s.PAYMENT, note="Payment failed. You can try again.", now=now)
+    s.record(db, order, actor=s.PAYMENT, note=REFUND_AFTER_CANCEL, now=now)
+
+
+def _status_before(db: Session, verified: VerifiedPayment) -> str | None:
+    payment = _find(db, verified)
+    if payment is None:
+        return None
+    order = db.get(Order, payment.order_id)
+    return order.status if order else None
+
+
+def _email_if_placed(db: Session, order: Order | None, before: str | None) -> None:
+    if order is not None and before == s.AWAITING_PAYMENT and order.status == s.PLACED:
+        emails.send_order_received(db, order)
+
+
+def _settle(db: Session, verified: VerifiedPayment) -> Order | None:
+    """apply, commit, and send the "Order received" email if this placed the order."""
+    before = _status_before(db, verified)
+    order = apply(db, verified)
+    db.commit()
+    _email_if_placed(db, order, before)
+    return order
+
+
+def confirm_return(db: Session, fields: dict[str, str]) -> Order | None:
+    """
+    PayU posted the browser back. Believed only when the hash matches; then the
+    result is applied. Returns the order, or None when the reply could not be
+    believed or named no attempt.
+    """
+    try:
+        verified = get_payment_provider().verify_return(fields)
+        return _settle(db, verified)
+    except PaymentRejected as exc:
+        db.rollback()
+        logger.warning("A payment return was not believed: %s", exc)
+        return None
+
+
+def order_for_receipt(db: Session, receipt: str) -> Order | None:
+    """The order an attempt belongs to, for sending the browser back to it."""
+    if not RECEIPT.fullmatch(receipt or ""):
+        return None
+    payment = db.scalar(select(Payment).where(Payment.provider_order_id == receipt))
+    return db.get(Order, payment.order_id) if payment else None
+
+
+def confirm_razorpay(db: Session, order: Order, fields: dict[str, str]) -> Order:
+    """Razorpay checkout's "paid" message for this order. 400 when the signature fails."""
+    try:
+        verified = get_payment_provider().verify_return(fields)
+    except PaymentRejected:
+        _refuse(PAYMENT_UNVERIFIED, "We couldn't confirm that payment.", http=status.HTTP_400_BAD_REQUEST)
+    payment = _find(db, verified)
+    if payment is None or payment.order_id != order.id:
+        _not_found()
+    return _settle(db, verified)
+
+
+def accept_webhook(
+    db: Session, *, body: bytes, signature: str, header_event_id: str = ""
+) -> dict:
+    """
+    Verify a provider's webhook, keep it, and act on it once.
+
+    The signature is checked before anything is written, so a forged body is not
+    kept. A second delivery of an event already processed is answered and ignored.
+    Raises PaymentRejected for a bad signature or an amount that does not match.
+    """
+    mode = settings.PAYMENT_PROVIDER
+    notice = get_payment_provider().verify_webhook(body, signature)
+    event_id = f"{mode}:{header_event_id}" if header_event_id else notice.event_id
+
+    event = db.scalar(select(PaymentEvent).where(PaymentEvent.event_id == event_id))
+    if event is not None and event.processed_at is not None:
+        return {"received": True}
+    if event is None:
+        event = PaymentEvent(
+            provider=mode,
+            event_id=event_id,
+            type=notice.type[:64],
+            payload=notice.payload,
+            processed_at=None,
+        )
+        db.add(event)
+        try:
+            db.flush()
+        except IntegrityError:
+            # The same notice, delivered twice at once: the other one has it.
+            db.rollback()
+            return {"received": True}
+
+    order = None
+    before = None
+    if notice.payment is not None and notice.payment.outcome in ("captured", "failed"):
+        before = _status_before(db, notice.payment)
+        order = apply(db, notice.payment)
+    event.processed_at = _now()
+    db.commit()
+    _email_if_placed(db, order, before)
+    return {"received": True}
 
 
 def simulate(db: Session, order: Order, payment_id: str, outcome: str) -> Order:
     """
     The test payment page's two buttons. 404 unless PAYMENT_PROVIDER is
-    "simulated", or when the payment is not this order's.
+    "simulated", or when the attempt is not this order's. Signs the result as a
+    provider's page would, then goes through the same `apply` as PayU's reply.
     """
     if settings.PAYMENT_PROVIDER != "simulated":
         # As if the route did not exist: there is no test payment to make.
@@ -164,17 +403,19 @@ def simulate(db: Session, order: Order, payment_id: str, outcome: str) -> Order:
     if payment.status != CREATED:
         _refuse(PAYMENT_CLOSED, "This payment attempt has ended. Start a new one.")
 
-    if outcome == "success":
-        provider = get_payment_provider()
-        assert isinstance(provider, SimulatedPaymentProvider)
-        paid_as = provider.new_payment_id()
-        confirm(db, order, payment, paid_as, provider.sign(payment.provider_order_id, paid_as))
-    else:
-        fail(db, order, payment, "Test payment failed.")
-    db.commit()
-    if order.status == s.PLACED:
-        emails.send_order_received(db, order)
-    return order
+    provider = get_payment_provider()
+    assert isinstance(provider, SimulatedPaymentProvider)
+    word = "success" if outcome == "success" else "failure"
+    paid_as = provider.new_payment_id()
+    verified = provider.verify_return(
+        {
+            "receipt": payment.provider_order_id,
+            "payment_id": paid_as,
+            "status": word,
+            "signature": provider.sign(payment.provider_order_id, paid_as, word),
+        }
+    )
+    return _settle(db, verified)
 
 
 def mark_paid(db: Session, order: Order, note: str = "") -> Order:
@@ -203,3 +444,30 @@ def mark_paid(db: Session, order: Order, note: str = "") -> Order:
     s.record(db, order, actor=s.ADMIN, note=(note or "").strip() or "Payment collected.", now=now)
     db.commit()
     return order
+
+
+def list_recent(db: Session, limit: int = 50) -> list[dict]:
+    """The latest payment attempts across all orders, for the dashboard."""
+    rows = db.execute(
+        select(Payment, Order.number, Order.public_id)
+        .join(Order, Order.id == Payment.order_id)
+        .order_by(Payment.created_at.desc(), Payment.id.desc())
+        .limit(limit)
+    ).all()
+    return [
+        {
+            "order_number": number,
+            "order_id": public_id,
+            "provider": payment.provider,
+            "amount_minor": payment.amount_minor,
+            "currency": payment.currency,
+            "status": payment.status,
+            "method": payment.method,
+            "receipt": payment.provider_order_id,
+            "provider_payment_id": payment.provider_payment_id,
+            "failure_reason": payment.failure_reason,
+            "created_at": payment.created_at,
+            "updated_at": payment.updated_at,
+        }
+        for payment, number, public_id in rows
+    ]

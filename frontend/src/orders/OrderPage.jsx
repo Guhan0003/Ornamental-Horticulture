@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useState } from 'react'
-import { Link, useLocation, useParams } from 'react-router-dom'
+import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import { cancelOrder, getOrder } from '../account/accountApi.js'
 import { formatPhone } from '../account/model/address.js'
 import ConfirmDialog from '../account/pages/parts/ConfirmDialog.jsx'
@@ -15,6 +15,7 @@ import {
   orderHeadline,
   orderPaymentWords,
   progressSteps,
+  returnNotice,
   statusWords,
 } from './model.js'
 
@@ -28,6 +29,7 @@ export default function OrderPage() {
   const location = useLocation()
   const order = useResource(useCallback(() => getOrder(id), [id]))
   const [notice, setNotice] = useState(location.state?.notice ?? null)
+  const [search, setSearch] = useSearchParams()
   const [cancelling, setCancelling] = useState(false)
   usePageTitle(order.data ? `Order ${order.data.number}` : 'Your order')
   useContact()
@@ -36,6 +38,15 @@ export default function OrderPage() {
   useEffect(() => {
     if (location.state?.notice) window.history.replaceState({ ...window.history.state, usr: null }, '')
   }, [location.state])
+
+  // Back from PayU's page (?from=payment): say how it went, from the order as the
+  // server has it now, then drop the marker so a reload doesn't say it again.
+  const backFromPayment = search.get('from') === 'payment'
+  useEffect(() => {
+    if (!backFromPayment || !order.data) return
+    setNotice(returnNotice(order.data))
+    setSearch({}, { replace: true })
+  }, [backFromPayment, order.data, setSearch])
 
   const back = { to: '/orders', label: 'Your orders' }
 

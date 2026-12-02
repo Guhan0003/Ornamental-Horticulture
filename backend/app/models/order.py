@@ -15,8 +15,10 @@ The rules (numbering, statuses, payments, cancelling) live in app/services/order
 
 import secrets
 from datetime import datetime, timezone
+from typing import Any
 
 from sqlalchemy import (
+    JSON,
     Boolean,
     DateTime,
     Float,
@@ -70,7 +72,7 @@ class Order(Base):
     status: Mapped[str] = mapped_column(String(20))
     # due / pending / paid / failed / refunded
     payment_status: Mapped[str] = mapped_column(String(20))
-    # none / simulated / razorpay: how the customer was to pay when they ordered.
+    # none / simulated / payu / razorpay: how the customer was to pay when they ordered.
     payment_provider: Mapped[str] = mapped_column(String(20))
     channel: Mapped[str] = mapped_column(String(20), default="web")
     currency: Mapped[str] = mapped_column(String(3), default="INR")
@@ -190,22 +192,48 @@ class Payment(Base):
     order_id: Mapped[int] = mapped_column(
         ForeignKey("orders.id", ondelete="CASCADE"), index=True
     )
-    # simulated / razorpay / manual
+    # simulated / payu / razorpay / manual
     provider: Mapped[str] = mapped_column(String(20))
     amount_minor: Mapped[int] = mapped_column(Integer)
     currency: Mapped[str] = mapped_column(String(3), default="INR")
     # created / succeeded / failed
     status: Mapped[str] = mapped_column(String(20))
-    # The provider's own ids: its order (what checkout is opened with) and the
-    # payment made against it. Indexed for finding the payment a webhook is about.
+    # What the attempt is known by at the provider: for PayU and the simulated
+    # provider, our own receipt (PayU's txnid, "sw" + 20 hex, new for every
+    # attempt); for Razorpay, the order it opened. Unique, so a reply or a
+    # webhook names exactly one attempt. Empty for a payment recorded by hand.
     provider_order_id: Mapped[str | None] = mapped_column(
-        String(64), nullable=True, index=True
+        String(64), nullable=True, unique=True, index=True
     )
+    # The provider's id for the money itself: PayU's mihpayid, Razorpay's pay_.
     provider_payment_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # upi / card / netbanking ..., as the provider reports it. Never a card number.
+    method: Mapped[str] = mapped_column(String(32), default="")
     failure_reason: Mapped[str] = mapped_column(String(500), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_now, onupdate=_now
+    )
+
+
+class PaymentEvent(Base):
+    """
+    A provider's webhook we have accepted. Written, signature checked first,
+    before it changes a payment; the event id is unique, so a second delivery of
+    the same notice does nothing.
+    """
+
+    __tablename__ = "payment_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    provider: Mapped[str] = mapped_column(String(20))
+    event_id: Mapped[str] = mapped_column(String(120), unique=True)
+    type: Mapped[str] = mapped_column(String(64))
+    # The notice as received, without any card field.
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    processed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
     )
 
 
