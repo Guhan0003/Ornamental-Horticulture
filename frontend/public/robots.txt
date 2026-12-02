@@ -3,5 +3,7 @@ Allow: /
 Disallow: /admin
 Disallow: /account
 Disallow: /login
+Disallow: /checkout
+Disallow: /orders
 
 Sitemap: https://www.stomatalworld.app/sitemap.xml

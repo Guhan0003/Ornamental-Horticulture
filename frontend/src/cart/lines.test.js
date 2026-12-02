@@ -195,3 +195,15 @@ test('a sold-out plant stays in the cart but is not counted', () => {
   const sum = totals([...cart(birkin), { ...snapshot(pothos), availability: 'sold_out', qty: 3 }])
   assert.deepEqual([sum.total, sum.plants, sum.soldOut], [44900, 1, 1])
 })
+
+/* ---------------- ordering here ---------------- */
+
+test('"Order here" waits for a price, and has nothing to do when all is sold out', async () => {
+  const { orderHereState } = await import('./lines.js')
+  const line = (fields) => ({ slug: 'a', price_minor: 39900, availability: 'in_stock', qty: 1, ...fields })
+  assert.equal(orderHereState([line()]), 'ready')
+  assert.equal(orderHereState([line(), line({ slug: 'b', availability: 'sold_out' })]), 'ready')
+  assert.equal(orderHereState([line(), line({ slug: 'b', price_minor: null })]), 'on_request')
+  assert.equal(orderHereState([line({ availability: 'sold_out' })]), 'nothing')
+  assert.equal(orderHereState([]), 'nothing')
+})

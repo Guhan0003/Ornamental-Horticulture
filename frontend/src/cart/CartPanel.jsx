@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
+import { openSignIn, useSession } from '../account/session.js'
 import { Glyph } from '../components/ContactButton.jsx'
 import * as api from '../lib/api.js'
 import { formatPrice } from '../lib/commerce.js'
@@ -7,15 +8,16 @@ import { useContact } from '../lib/contactStore.js'
 import { estimateDelivery, formatRange, isPincode, savePincode, savedPincode } from '../lib/delivery.js'
 import { listAction } from '../lib/list.js'
 import { cart, saved, useCart, useSavedCount } from './index.js'
-import { MAX_ITEMS, MAX_QTY, totals } from './lines.js'
+import { MAX_ITEMS, MAX_QTY, orderHereState, totals } from './lines.js'
 import { Heart } from './SaveButton.jsx'
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 
 /**
  * The cart's sheet: the plants, how many of each, what is wrong with any of
- * them, the total, and one button that sends it all to the shop as a single
- * WhatsApp message (the way to order until checkout exists).
+ * them, the total, and the two ways to order: "Order here" (checkout on the
+ * site, after signing in) and "Order on WhatsApp", which sends it all to the
+ * shop as a single message, as before.
  *
  * The same sheet for a guest and a signed-in customer: the store (index.js)
  * decides where the cart lives.
@@ -32,6 +34,8 @@ export default function CartPanel({ returnFocusTo }) {
   const savedCount = useSavedCount()
   // The send button is built from the shop's WhatsApp number, so it follows it.
   const contact = useContact()
+  const navigate = useNavigate()
+  const signedIn = useSession().status === 'signed_in'
 
   const panelRef = useRef(null)
   const opener = useRef(null)
@@ -123,6 +127,14 @@ export default function CartPanel({ returnFocusTo }) {
   // One request for the whole cart, not one per plant.
   function sent() {
     api.recordTaps(items.filter((item) => item.availability !== 'sold_out').map((item) => item.slug))
+  }
+
+  // Checkout is for a signed-in customer; a guest signs in first and lands there
+  // after, with the phone's cart merged into the account's.
+  function orderHere() {
+    cart.close()
+    if (signedIn) navigate('/checkout')
+    else openSignIn({ reason: 'Sign in to place your order', next: '/checkout' })
   }
 
   function clear() {
@@ -229,17 +241,18 @@ export default function CartPanel({ returnFocusTo }) {
                 </p>
               )}
 
+              <OrderHere state={orderHereState(items)} onOrder={orderHere} />
               {action ? (
-                <a className="my-list__send" href={action.href} target="_blank" rel="noreferrer" onClick={sent}>
+                <a className="my-list__send my-list__send--whatsapp" href={action.href} target="_blank" rel="noreferrer" onClick={sent}>
                   <Glyph name="whatsapp" className="my-list__send-icon" />
-                  Send {sum.plants === 1 ? 'my plant' : `my ${sum.plants} plants`} on WhatsApp
+                  Order on WhatsApp
                 </a>
               ) : (
                 <p className="my-list__note">
                   Everything in the cart is sold out right now. Take those out, or add something else.
                 </p>
               )}
-              <p className="my-list__hint">Typed into WhatsApp for you. Nothing is charged here.</p>
+              <p className="my-list__hint">WhatsApp: your list is typed into a message for you.</p>
               {savedCount > 0 && (
                 <Link className="my-list__saved-link" to="/saved">
                   <Heart filled /> Your saved plants ({savedCount})
@@ -253,6 +266,33 @@ export default function CartPanel({ returnFocusTo }) {
   )
 }
 
+/**
+ * "Order here": checkout on the site. A plant without a price can't be ordered
+ * here (the shop has to price it first), so the button waits and says why.
+ */
+function OrderHere({ state, onOrder }) {
+  const noteId = useId()
+  if (state === 'nothing') return null
+  const ready = state === 'ready'
+  return (
+    <>
+      <button
+        type="button"
+        className="my-list__send my-list__order"
+        onClick={onOrder}
+        disabled={!ready}
+        aria-describedby={ready ? undefined : noteId}
+      >
+        Order here
+      </button>
+      {!ready && (
+        <p id={noteId} className="my-list__note my-list__order-note">
+          Order these plants on WhatsApp: one has no price yet, and we’ll tell you on WhatsApp.
+        </p>
+      )}
+    </>
+  )
+}
 
 /**
  * One line: photo, name and size, price, what is wrong with it, how many, and a

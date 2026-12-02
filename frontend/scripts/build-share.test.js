@@ -186,3 +186,7 @@ test('each app page is a route in App.jsx, with or without the slash the host ad
     }
   }
 })
+
+test('checkout and the customer’s orders answer 200 as app pages, marked noindex', () => {
+  for (const route of ['checkout', 'orders']) assert.ok(APP_ROUTES.includes(route), route)
+})

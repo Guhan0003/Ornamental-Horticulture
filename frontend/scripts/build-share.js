@@ -62,10 +62,11 @@ async function writePage(dir, html) {
  * for admin/login): build-share.test.js checks each one is a route there.
  *
  *   login, account     customer accounts (robots.txt keeps crawlers out too)
+ *   checkout, orders   placing an order and the customer's orders (likewise)
  *   admin, admin/login the dashboard and its sign-in
  *   order              a customer's order, the link in their WhatsApp message
  */
-export const APP_ROUTES = Object.freeze(['login', 'account', 'saved', 'admin', 'admin/login', 'order'])
+export const APP_ROUTES = Object.freeze(['login', 'account', 'saved', 'checkout', 'orders', 'admin', 'admin/login', 'order'])
 
 const NOINDEX = '<meta name="robots" content="noindex" />'
 

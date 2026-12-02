@@ -256,6 +256,22 @@ export const storedLine = ({ slug, variant_id, size, name, price_minor, currency
   qty,
 })
 
+/* ---------------- ordering here ---------------- */
+
+/**
+ * What the cart's "Order here" button can do with these lines:
+ *   'ready'       go to checkout
+ *   'on_request'  a plant has no price yet, so the shop has to be asked on WhatsApp
+ *   'nothing'     everything is sold out
+ * Sold-out lines alongside others don't stop it: checkout shows them, to take out.
+ */
+export function orderHereState(lines) {
+  const live = lines.filter((line) => !isSoldOut(line))
+  if (live.length === 0) return 'nothing'
+  if (live.some((line) => line.price_minor == null)) return 'on_request'
+  return 'ready'
+}
+
 /* ---------------- the numbers ---------------- */
 
 /**

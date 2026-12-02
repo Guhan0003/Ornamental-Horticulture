@@ -598,6 +598,32 @@ body.is-plant .my-list-pill {
   outline-offset: 3px;
 }
 
+/* "Order here", first and darkest; WhatsApp follows in its own green. */
+.my-list__order {
+  width: 100%;
+  border: 0;
+  background: var(--ml-forest);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.my-list__order:disabled {
+  background: var(--ml-line);
+  color: var(--ml-muted);
+  cursor: not-allowed;
+}
+
+@media (hover: hover) {
+  .my-list__order:not(:disabled):hover {
+    background: #1d3a29;
+  }
+}
+
+.my-list__order-note {
+  text-align: center;
+}
+
 .my-list__send-icon {
   width: 1.3rem;
   height: 1.3rem;

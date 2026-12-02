@@ -11,7 +11,9 @@
  *
  * Every function here returns the server's JSON or throws an ApiError whose
  * `message` is a sentence fit to show and whose `code` (when the server sent one,
- * like `terms_required`) is for the code to act on.
+ * like `terms_required`) is for the code to act on. `detail` is the server's own
+ * detail when it was an object, so the extra fields some refusals carry (the
+ * fresh preview with `price_changed`, the lines with `cart_problems`) can be read.
  */
 import { ApiError, BASE_URL } from '../lib/api.js'
 import {
@@ -62,6 +64,8 @@ async function toError(response) {
   const { message, code } = readDetail(body, `${response.status} ${response.statusText}`.trim())
   const error = new ApiError(response.status, message)
   error.code = code
+  const detail = body?.detail
+  error.detail = detail && typeof detail === 'object' && !Array.isArray(detail) ? detail : null
   error.retryAfter = Number(response.headers.get('retry-after')) || null
   return error
 }
@@ -337,6 +341,43 @@ export const mergeSaved = (slugs) => authed('/wishlist/merge', { method: 'POST',
 export const savePlant = (slug) => authed(`/wishlist/${encodeURIComponent(slug)}`, { method: 'PUT' })
 
 export const unsavePlant = (slug) => authed(`/wishlist/${encodeURIComponent(slug)}`, { method: 'DELETE' })
+
+/* ---------------- checkout and orders ---------------- */
+
+// The rules are the server's (app/services/orders/). A refusal keeps its code and
+// its extra fields on `error.detail`: `preview` with price_changed, `lines` and
+// `preview` with cart_problems, `missing` with not_ready_to_order.
+
+const order = (publicId) => `/orders/${encodeURIComponent(publicId)}`
+
+/** What the review page shows. `addressId` null: the customer's default address. */
+export const checkoutPreview = (addressId = null) =>
+  authed('/checkout/preview', { method: 'POST', body: { address_id: addressId } })
+
+/**
+ * Place the order from the cart. `idempotencyKey` is one per checkout attempt:
+ * sent again (a retry after a dropped connection) it returns the same order.
+ */
+export const placeOrder = ({ addressId, expectedTotal, idempotencyKey, note = '' }) =>
+  authed('/orders', {
+    method: 'POST',
+    body: { address_id: addressId, expected_total_minor: expectedTotal, idempotency_key: idempotencyKey, note },
+  })
+
+/** `{items, next_cursor}`, newest first. Pass `next_cursor` back for more. */
+export const listOrders = (cursor = null) => authed(cursor ? `/orders?cursor=${encodeURIComponent(cursor)}` : '/orders')
+
+export const getOrder = (publicId) => authed(order(publicId))
+
+/** Open a payment (or get the one already open): `{mode, payment_id, amount_minor, currency}`. */
+export const startPayment = (publicId) => authed(`${order(publicId)}/pay`, { method: 'POST' })
+
+/** The test payment page's buttons: `outcome` is 'success' or 'failure'. Resolves the order. */
+export const simulatePayment = (publicId, paymentId, outcome) =>
+  authed(`${order(publicId)}/pay/simulate`, { method: 'POST', body: { payment_id: paymentId, outcome } })
+
+export const cancelOrder = (publicId, reason = '') =>
+  authed(`${order(publicId)}/cancel`, { method: 'POST', body: { reason } })
 
 /** Tests only. */
 export function resetForTests() {
