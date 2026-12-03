@@ -161,8 +161,23 @@ on with `PAYMENT_PROVIDER=payu`, `PAYU_MODE=live` and PayU's production key and 
 | Table | Columns |
 |---|---|
 | `payments` | one row per attempt (migration 0011, with the orders): `id`, `order_id` (FK, cascade), `provider` (`payu` / `razorpay` / `simulated` / `manual`), `provider_order_id` (unique; PayU’s txnid, ours, `sw` + 20 hex, new for every attempt), `provider_payment_id` (PayU’s mihpayid, or Razorpay’s payment id), `amount_minor`, `currency`, `status` (`created` / `succeeded` / `failed`), `method`, `failure_reason`, `created_at`, `updated_at` |
-| `payment_events` | `id`, `provider`, `event_id` (unique), `type`, `payload` (JSON), `received_at`, `processed_at` |
+| `payment_events` | every provider message believed: webhooks (kept once by their event id), PayU's returns, and PayU's answers to our checks. `id`, `provider`, `event_id` (unique), `type` (e.g. `payu.return.captured`), `payload` (JSON, no card field or contact detail), `received_at`, `processed_at` |
+| `payment_records` | one per payment received, written once in the same transaction as the payment: who paid (`customer_name`, `customer_phone`, `customer_email`, `customer_user_id`), where it goes (recipient and the full address), what for (`items` with prices, `subtotal_minor`, `delivery_fee_minor`, `order_total_minor`, `item_count`), how much (`amount_minor`, `currency`, `provider_debited_minor`), how (`provider`, `provider_txn_id`, `provider_payment_id`, `bank_ref` (UTR), `method`, `bank_code`, `card_network`, `issuing_bank`, `gateway`, `provider_time`), when (`paid_at`, UTC), how we knew (`confirmed_via`: return / webhook / check / browser / test / shop), `order_status_before`, `refund_due`, and `provider_payload` (PayU's message, no card field or contact detail). Database triggers refuse any change to its money, ids, times or name and any delete; account deletion may only blank the phone, email, door, landmark and note. |
+| `after_payment_tasks` | the after-payment trigger: one row per thing a payment sets off (`trigger`: order_paid / paid_after_cancel / paid_twice / paid_by_hand; `action`: today only `email_order_received`), written with the payment, run until it succeeds (1, 2, 4 … minutes apart, 8 tries), then `failed` on the dashboard with a "Try again". `payment_id` + `action` unique, so nothing runs twice. |
 | `refunds` | later, with the refund work in M5. Not part of the provider. |
+
+The money is guarded in the database itself, not only in code (CHECK constraints in
+0011): an order's total is subtotal + delivery, its subtotal and item count are above
+zero, a line is unit price × quantity at a price above zero, a payment is for more
+than zero, and every status column holds only its known values. What the database
+can't check row by row (the lines adding up to the subtotal) is checked in code
+(`orders/money.py`) when an order is placed, before it is sent to PayU, and when its
+payment is recorded. An order that doesn't add up is never sent to PayU; money that
+arrives for one is still recorded, and logged loudly.
+
+To make a payment set off something new (a WhatsApp to the shop, an SMS): write the
+action in `app/services/orders/after_payment.py`, add it to `ACTIONS`, and name it
+under its trigger in `TRIGGERS`. Nothing else changes.
 
 Money stays integer paise until the PayU boundary, where it becomes a two-decimal
 rupee string (`"100.00"`), never a float. Card, UPI and netbanking details never
@@ -341,7 +356,10 @@ size picker reads `/plants/{slug}/variants` live and shows only for a plant with
 - [x] The switches: `CHECKOUT_ENABLED` (default off, WhatsApp only) and `PAYMENT_PROVIDER` (`none` / `payu` / `razorpay`, `simulated` in development)
 - [x] Pay for an order on PayU: signed form, return, webhook, failure and retry, late payment kept for a refund; PayU hash (including `additionalCharges`) and the Razorpay signatures verified; idempotent
 - [x] Ask PayU how a payment ended (`verify_payment`) when the customer never came back: on opening the order, and before an expired order is cancelled
-- [x] Dashboard Payments list (order, amount, status, method, PayU id)
+- [x] A payment record for every payment received, written once and guarded by the database; every PayU message kept (no card or contact details)
+- [x] Money rules in the database (totals, lines, amounts, statuses) and in code before PayU is asked
+- [x] The after-payment trigger: tasks saved with the payment, retried until done, failed ones shown with "Try again"
+- [x] Dashboard Payments list (order, amount, status, method, PayU id, bank reference, refund due)
 - [x] Content security policy: Razorpay’s script and frame, PayU’s form POST
 - [ ] The API on HTTPS before live keys
 - [ ] Stock reservations and the expiry cron; refunds from the dashboard

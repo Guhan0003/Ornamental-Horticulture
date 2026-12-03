@@ -25,7 +25,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.models.order import Order, Payment
-from app.services.orders import payments, stock
+from app.services.orders import after_payment, payments, stock
 from app.services.orders import statuses as s
 
 # Statuses in which the plants are still at the shop.
@@ -138,4 +138,7 @@ def expire_stale(db: Session, now: datetime | None = None) -> int:
         cancelled += 1
     if stale:
         db.commit()
+    # After-payment tasks that failed earlier get their next try here, so they
+    # are retried whenever orders are read, without a scheduler.
+    after_payment.run_due(db)
     return cancelled

@@ -18,11 +18,11 @@ this module without a circle.
 from datetime import datetime
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.models.customer import User
-from app.models.order import Order
+from app.models.order import Order, PaymentRecord
 from app.services.orders import cancelling, views
 from app.services.orders import statuses as s
 
@@ -120,3 +120,20 @@ def forget_customer(db: Session, user: User, now: datetime) -> None:
         order.customer_note = ""
         order.user_id = None
         order.updated_at = now
+        # Its payment records lose the same details. Their money, ids, name,
+        # city, state and pincode stay: the database refuses any change to those.
+        db.execute(
+            update(PaymentRecord)
+            .where(PaymentRecord.order_id == order.id)
+            .values(
+                customer_phone="",
+                customer_email=None,
+                recipient_phone="",
+                line1="",
+                line2="",
+                landmark="",
+                district="",
+                customer_note="",
+            )
+            .execution_options(synchronize_session=False)
+        )

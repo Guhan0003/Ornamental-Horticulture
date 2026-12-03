@@ -60,10 +60,22 @@ RAZORPAY_ORDERS_URL = "https://api.razorpay.com/v1/orders"
 # "|" and must be the same string on the way out and, echoed, on the way back.
 PAYU_PRODUCTINFO = "StomatalWorld plants"
 
-# PayU's response can carry a masked card number. It is still a card detail,
-# and this server does not keep those.
+# PayU's response can carry a masked card number, and its verify API a card
+# token. Each is still a card detail, and this server does not keep those.
 _CARD_FIELDS = frozenset(
-    {"cardnum", "card_no", "cardnumber", "card_number", "name_on_card", "cardhash", "cvv", "ccvv"}
+    {
+        "cardnum",
+        "card_no",
+        "cardnumber",
+        "card_number",
+        "name_on_card",
+        "cardhash",
+        "card_hash",
+        "card_token",
+        "cardtoken",
+        "cvv",
+        "ccvv",
+    }
 )
 
 
@@ -131,6 +143,11 @@ class VerifiedPayment:
     amount_minor: int | None = None
     method: str = ""
     error_code: str = ""
+    # The currency the provider reports, when it reports one. A capture in any
+    # currency other than the attempt's is refused.
+    currency: str = ""
+    # The provider's own message, without any card field, for the payment record.
+    details: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -299,8 +316,21 @@ def _udf(fields: Mapping[str, str], name: str) -> str:
     return fields.get(name, "") or ""
 
 
+# Contact details a provider echoes back. The order already holds them, where an
+# account deletion can blank them; a provider's message is kept for good, so they
+# are left out of it.
+_PERSONAL_FIELDS = frozenset(
+    {"email", "phone", "address1", "address2", "contact", "vpa", "payer_vpa", "upi_va"}
+)
+
+
 def _without_card(fields: Mapping[str, str]) -> dict:
-    return {key: value for key, value in fields.items() if key.lower() not in _CARD_FIELDS}
+    """A provider's message as we keep it: no card field, no contact detail."""
+    return {
+        key: value
+        for key, value in fields.items()
+        if key.lower() not in _CARD_FIELDS and key.lower() not in _PERSONAL_FIELDS
+    }
 
 
 class PaymentProvider:
@@ -464,6 +494,8 @@ class PayUPaymentProvider(PaymentProvider):
             amount_minor=amount_minor,
             method=str(detail.get("mode") or ""),
             error_code=str(detail.get("error_code") or "")[:64] if outcome == "failed" else "",
+            currency="INR",
+            details=_without_card(detail),
         )
 
     def start(
@@ -568,6 +600,9 @@ class PayUPaymentProvider(PaymentProvider):
             amount_minor=amount_minor,
             method=fields.get("mode", "") or "",
             error_code=(fields.get("error") or "")[:64],
+            # PayU is set up for INR only (start refuses anything else).
+            currency="INR",
+            details=_without_card(fields),
         )
 
     def verify_return(self, fields: Mapping[str, str]) -> VerifiedPayment:
@@ -691,6 +726,7 @@ class RazorpayPaymentProvider(PaymentProvider):
             receipt="",
             provider_payment_id=payment_id,
             provider_order_id=order_id,
+            details={"razorpay_order_id": order_id, "razorpay_payment_id": payment_id},
         )
 
     def verify_webhook(self, body: bytes, signature: str) -> WebhookNotice:
@@ -748,6 +784,8 @@ def _razorpay_payment(event: dict) -> VerifiedPayment | None:
         amount_minor=amount if isinstance(amount, int) else None,
         method=str(entity.get("method") or ""),
         error_code=str(error)[:64],
+        currency=str(entity.get("currency") or "").upper(),
+        details=_without_card({key: value for key, value in entity.items() if key != "card"}),
     )
 
 
@@ -829,6 +867,7 @@ class SimulatedPaymentProvider(PaymentProvider):
             provider_order_id=receipt,
             method="test",
             error_code="" if status == "success" else "test_failure",
+            details={"receipt": receipt, "payment_id": payment_id, "status": status},
         )
 
     def verify_webhook(self, body: bytes, signature: str) -> WebhookNotice:

@@ -39,8 +39,9 @@ The providers:
 import logging
 import re
 import secrets
+import uuid
 from datetime import datetime, timedelta, timezone
-from typing import NoReturn
+from typing import Any, NoReturn
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
@@ -48,9 +49,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.models.order import Order, Payment, PaymentEvent
-from app.services.orders import emails
+from app.models.order import Order, Payment, PaymentEvent, PaymentRecord
+from app.services.orders import after_payment, money
 from app.services.orders import statuses as s
+from app.services.orders.views import items_of
 from app.services.providers.payments import (
     PaymentCustomer,
     PaymentProviderError,
@@ -68,6 +70,7 @@ PAYMENT_CLOSED = "payment_closed"
 PAYMENT_UNVERIFIED = "payment_unverified"
 PROVIDER_UNAVAILABLE = "provider_unavailable"
 NOT_DUE = "not_due"
+TOTAL_MISMATCH = money.TOTAL_MISMATCH
 
 CREATED = "created"
 SUCCEEDED = "succeeded"
@@ -167,6 +170,16 @@ def start(db: Session, order: Order, *, return_url: str = "") -> dict:
     order = s.lock(db, order.id)
     if order.status != s.AWAITING_PAYMENT or order.payment_provider != mode:
         _refuse(NOTHING_TO_PAY, "There is nothing to pay on this order.")
+    problem = money.totals_problem(db, order)
+    if problem:
+        # Never ask a customer to pay a total that doesn't add up.
+        logger.error("Order %s can't be paid: %s", order.number, problem)
+        db.rollback()
+        _refuse(
+            TOTAL_MISMATCH,
+            "Something is wrong with this order's total, so it can't be paid online. "
+            "Nothing was charged. Please message us on WhatsApp.",
+        )
 
     provider = get_payment_provider()
     payment = _open_attempt(db, order, mode)
@@ -232,14 +245,19 @@ def _find(db: Session, verified: VerifiedPayment) -> Payment | None:
     return None
 
 
-def apply(db: Session, verified: VerifiedPayment) -> Order | None:
+def apply(db: Session, verified: VerifiedPayment, via: str) -> Order | None:
     """
     Write a believed result onto the attempt it names, and its order. Returns the
     order, or None when no attempt has that id. Safe to repeat: an attempt that
     has succeeded stays succeeded, whatever arrives after. Caller commits.
 
-    A capture for an amount other than the attempt's is refused (PaymentRejected)
-    and changes nothing.
+    `via` is how the result reached us (models.order.CONFIRMED_VIA). A capture
+    writes the payment record and schedules the after-payment trigger, in the
+    caller's transaction, so the payment, its record and its follow-ups are
+    saved together or not at all.
+
+    A capture for an amount or a currency other than the attempt's is refused
+    (PaymentRejected) and changes nothing.
     """
     payment = _find(db, verified)
     if payment is None:
@@ -254,12 +272,18 @@ def apply(db: Session, verified: VerifiedPayment) -> Order | None:
         if verified.amount_minor is not None and verified.amount_minor != payment.amount_minor:
             logger.error("Payment for order %s came back for a different amount", order.number)
             raise PaymentRejected("The amount did not match the payment we started.")
+        if verified.currency and verified.currency != payment.currency:
+            logger.error("Payment for order %s came back in a different currency", order.number)
+            raise PaymentRejected("The currency did not match the payment we started.")
         payment.status = SUCCEEDED
         payment.failure_reason = ""
         payment.provider_payment_id = verified.provider_payment_id or payment.provider_payment_id
         payment.method = (verified.method or "")[:32]
         payment.updated_at = now
-        _captured(db, order, now)
+        before = order.status
+        trigger = _captured(db, order, now)
+        _write_record(db, order, payment, verified, via=via, before=before, trigger=trigger, now=now)
+        after_payment.schedule(db, order, payment, trigger, now)
         return order
 
     # A signed failure. One for an attempt already closed changes nothing.
@@ -277,16 +301,17 @@ def apply(db: Session, verified: VerifiedPayment) -> Order | None:
     return order
 
 
-def _captured(db: Session, order: Order, now: datetime) -> None:
+def _captured(db: Session, order: Order, now: datetime) -> str:
+    """Move the order on for money received. Returns the after-payment trigger."""
     if order.status == s.AWAITING_PAYMENT:
         order.payment_status = s.PAID
         order.paid_at = now
         s.move(db, order, s.PLACED, actor=s.PAYMENT, note="Payment received.", now=now)
-        return
+        return after_payment.ORDER_PAID
     if order.payment_status == s.PAID:
         logger.error("Order %s was paid twice", order.number)
         s.record(db, order, actor=s.PAYMENT, note=REFUND_SECOND_PAYMENT, now=now)
-        return
+        return after_payment.PAID_TWICE
     # Cancelled while the customer was paying (the payment window ran out). The
     # stock is back on sale, so the order is not revived; the money is recorded
     # and the shop refunds it.
@@ -295,27 +320,144 @@ def _captured(db: Session, order: Order, now: datetime) -> None:
     order.paid_at = now
     order.updated_at = now
     s.record(db, order, actor=s.PAYMENT, note=REFUND_AFTER_CANCEL, now=now)
+    return after_payment.PAID_AFTER_CANCEL
 
 
-def _status_before(db: Session, verified: VerifiedPayment) -> str | None:
-    payment = _find(db, verified)
-    if payment is None:
+def _text(value: Any, limit: int) -> str:
+    return ("" if value is None else str(value)).strip()[:limit]
+
+
+def _paise_or_none(value: Any) -> int | None:
+    """A provider's rupee string ("449.00") in paise, or None when it isn't one."""
+    text = _text(value, 32)
+    whole, dot, fraction = text.partition(".")
+    if not whole.isdigit() or (dot and not fraction.isdigit()) or len(fraction) > 2:
         return None
-    order = db.get(Order, payment.order_id)
-    return order.status if order else None
+    return int(whole) * 100 + int(fraction.ljust(2, "0") or "0")
 
 
-def _email_if_placed(db: Session, order: Order | None, before: str | None) -> None:
-    if order is not None and before == s.AWAITING_PAYMENT and order.status == s.PLACED:
-        emails.send_order_received(db, order)
+def _bank_ref(details: dict) -> str:
+    """The bank's reference: PayU's bank_ref_num; Razorpay's RRN or UPI id."""
+    acquirer = details.get("acquirer_data") if isinstance(details.get("acquirer_data"), dict) else {}
+    for value in (
+        details.get("bank_ref_num"),
+        details.get("bank_ref_no"),
+        acquirer.get("rrn"),
+        acquirer.get("upi_transaction_id"),
+        acquirer.get("bank_transaction_id"),
+    ):
+        if value not in (None, "", "NA", "null"):
+            return _text(value, 64)
+    return ""
 
 
-def _settle(db: Session, verified: VerifiedPayment) -> Order | None:
-    """apply, commit, and send the "Order received" email if this placed the order."""
-    before = _status_before(db, verified)
-    order = apply(db, verified)
+def _write_record(
+    db: Session,
+    order: Order,
+    payment: Payment,
+    verified: VerifiedPayment,
+    *,
+    via: str,
+    before: str,
+    trigger: str,
+    now: datetime,
+) -> PaymentRecord:
+    """
+    The payment record: everything about this payment, copied in once. Money
+    that arrived is always recorded, even for an order whose total looks wrong;
+    that is logged loudly for the shop, never refused.
+    """
+    problem = money.totals_problem(db, order)
+    if problem:
+        logger.error("Order %s was paid, but its money doesn't add up: %s", order.number, problem)
+    details = dict(verified.details or {})
+    lines = items_of(db, order)
+    record = PaymentRecord(
+        payment_id=payment.id,
+        order_id=order.id,
+        order_number=order.number,
+        customer_user_id=order.user_id,
+        amount_minor=payment.amount_minor,
+        currency=payment.currency,
+        provider_debited_minor=_paise_or_none(details.get("net_amount_debit")),
+        subtotal_minor=order.subtotal_minor,
+        delivery_fee_minor=order.delivery_fee_minor,
+        order_total_minor=order.total_minor,
+        item_count=order.item_count,
+        items=[
+            {
+                "plant_name": line.plant_name,
+                "variant_label": line.variant_label,
+                "sku": line.sku,
+                "unit_price_minor": line.unit_price_minor,
+                "quantity": line.quantity,
+                "line_total_minor": line.line_total_minor,
+            }
+            for line in lines
+        ],
+        provider=payment.provider,
+        provider_txn_id=payment.provider_order_id or "",
+        provider_payment_id=payment.provider_payment_id or "",
+        bank_ref=_bank_ref(details),
+        method=payment.method or "",
+        bank_code=_text(details.get("bankcode") or details.get("bank"), 32),
+        card_network=_text(details.get("card_type") or details.get("network"), 32),
+        issuing_bank=_text(details.get("issuing_bank"), 64),
+        gateway=_text(details.get("PG_TYPE") or details.get("pg_type"), 32),
+        provider_time=_text(details.get("addedon"), 32),
+        customer_name=order.contact_name,
+        customer_phone=order.contact_phone,
+        customer_email=order.contact_email,
+        recipient_name=order.recipient_name,
+        recipient_phone=order.recipient_phone,
+        line1=order.line1,
+        line2=order.line2,
+        landmark=order.landmark,
+        city=order.city,
+        district=order.district,
+        state=order.state,
+        pincode=order.pincode,
+        country=order.country,
+        customer_note=order.customer_note,
+        paid_at=now,
+        confirmed_via=via,
+        order_status_before=before,
+        refund_due=trigger in (after_payment.PAID_AFTER_CANCEL, after_payment.PAID_TWICE),
+        provider_payload=details,
+        created_at=now,
+    )
+    db.add(record)
+    return record
+
+
+def _keep_message(db: Session, verified: VerifiedPayment, via: str) -> None:
+    """
+    Keep the provider's message itself, as believed, among the payment events.
+    Webhooks are kept by accept_webhook, by their own event id.
+    """
+    mode = settings.PAYMENT_PROVIDER
+    now = _now()
+    db.add(
+        PaymentEvent(
+            provider=mode,
+            event_id=f"{mode}:{via}:{uuid.uuid4().hex}",
+            type=f"{mode}.{via}.{verified.outcome}"[:64],
+            payload=dict(verified.details or {}),
+            received_at=now,
+            processed_at=now,
+        )
+    )
+
+
+def _settle(db: Session, verified: VerifiedPayment, via: str) -> Order | None:
+    """
+    Keep the message, apply it, and commit, all in one transaction; then run the
+    after-payment tasks it scheduled.
+    """
+    _keep_message(db, verified, via)
+    order = apply(db, verified, via)
     db.commit()
-    _email_if_placed(db, order, before)
+    after_payment.run_due(db)
     return order
 
 
@@ -327,7 +469,7 @@ def confirm_return(db: Session, fields: dict[str, str]) -> Order | None:
     """
     try:
         verified = get_payment_provider().verify_return(fields)
-        return _settle(db, verified)
+        return _settle(db, verified, "return")
     except PaymentRejected as exc:
         db.rollback()
         logger.warning("A payment return was not believed: %s", exc)
@@ -410,7 +552,7 @@ def check_with_provider(db: Session, order: Order, now: datetime | None = None) 
         elif isinstance(answer, VerifiedPayment):
             if answer.outcome == "captured":
                 try:
-                    _settle(db, answer)
+                    _settle(db, answer, "check")
                 except PaymentRejected:
                     db.rollback()
                     logger.error("PayU reported a payment for order %s of a different amount", order.number)
@@ -425,7 +567,7 @@ def check_with_provider(db: Session, order: Order, now: datetime | None = None) 
                 # A failure is written for the newest attempt only: an older one
                 # failing must not tell a customer paying on a newer one that
                 # their payment failed.
-                _settle(db, answer)
+                _settle(db, answer, "check")
         _remember(receipt, now, result)
         if result == CHECK_UNSURE:
             found = CHECK_UNSURE
@@ -441,7 +583,7 @@ def confirm_razorpay(db: Session, order: Order, fields: dict[str, str]) -> Order
     payment = _find(db, verified)
     if payment is None or payment.order_id != order.id:
         _not_found()
-    return _settle(db, verified)
+    return _settle(db, verified, "browser")
 
 
 def accept_webhook(
@@ -477,14 +619,11 @@ def accept_webhook(
             db.rollback()
             return {"received": True}
 
-    order = None
-    before = None
     if notice.payment is not None and notice.payment.outcome in ("captured", "failed"):
-        before = _status_before(db, notice.payment)
-        order = apply(db, notice.payment)
+        apply(db, notice.payment, "webhook")
     event.processed_at = _now()
     db.commit()
-    _email_if_placed(db, order, before)
+    after_payment.run_due(db)
     return {"received": True}
 
 
@@ -527,42 +666,53 @@ def simulate(db: Session, order: Order, payment_id: str, outcome: str) -> Order:
             "signature": provider.sign(payment.provider_order_id, paid_as, word),
         }
     )
-    return _settle(db, verified)
+    return _settle(db, verified, "test")
 
 
 def mark_paid(db: Session, order: Order, note: str = "") -> Order:
     """
     The shop collected the money itself (cash or UPI): the order's payment was
-    due and is now paid, with a `manual` payment row and an event.
+    due and is now paid, with a `manual` payment row, its payment record, an
+    event, and the after-payment trigger "paid_by_hand".
     """
     order = s.lock(db, order.id)
     if order.payment_status != s.DUE or order.status == s.CANCELLED:
         _refuse(NOT_DUE, "Only an order whose payment is due can be marked paid.")
     now = _now()
-    db.add(
-        Payment(
-            order_id=order.id,
-            provider=MANUAL,
-            amount_minor=order.total_minor,
-            currency=order.currency,
-            status=SUCCEEDED,
-            created_at=now,
-            updated_at=now,
-        )
+    note = (note or "").strip()[:500]
+    payment = Payment(
+        order_id=order.id,
+        provider=MANUAL,
+        amount_minor=order.total_minor,
+        currency=order.currency,
+        status=SUCCEEDED,
+        created_at=now,
+        updated_at=now,
     )
+    db.add(payment)
+    db.flush()
+    before = order.status
     order.payment_status = s.PAID
     order.paid_at = now
     order.updated_at = now
-    s.record(db, order, actor=s.ADMIN, note=(note or "").strip() or "Payment collected.", now=now)
+    s.record(db, order, actor=s.ADMIN, note=note or "Payment collected.", now=now)
+    by_hand = VerifiedPayment(outcome="captured", receipt="", details={"note": note} if note else {})
+    _write_record(
+        db, order, payment, by_hand, via="shop", before=before,
+        trigger=after_payment.PAID_BY_HAND, now=now,
+    )
+    after_payment.schedule(db, order, payment, after_payment.PAID_BY_HAND, now)
     db.commit()
+    after_payment.run_due(db)
     return order
 
 
 def list_recent(db: Session, limit: int = 50) -> list[dict]:
-    """The latest payment attempts across all orders, for the dashboard."""
+    """The latest payment attempts across all orders, with their records, for the dashboard."""
     rows = db.execute(
-        select(Payment, Order.number, Order.public_id)
+        select(Payment, Order.number, Order.public_id, PaymentRecord)
         .join(Order, Order.id == Payment.order_id)
+        .outerjoin(PaymentRecord, PaymentRecord.payment_id == Payment.id)
         .order_by(Payment.created_at.desc(), Payment.id.desc())
         .limit(limit)
     ).all()
@@ -580,6 +730,26 @@ def list_recent(db: Session, limit: int = 50) -> list[dict]:
             "failure_reason": payment.failure_reason,
             "created_at": payment.created_at,
             "updated_at": payment.updated_at,
+            "paid_at": record.paid_at if record else None,
+            "bank_ref": record.bank_ref if record else None,
+            "confirmed_via": record.confirmed_via if record else None,
+            "refund_due": bool(record and record.refund_due),
         }
-        for payment, number, public_id in rows
+        for payment, number, public_id, record in rows
     ]
+
+
+def list_records(db: Session, limit: int = 50) -> list[dict]:
+    """Payment records, newest first, each exactly as written."""
+    rows = db.execute(
+        select(PaymentRecord, Order.public_id)
+        .join(Order, Order.id == PaymentRecord.order_id)
+        .order_by(PaymentRecord.paid_at.desc(), PaymentRecord.id.desc())
+        .limit(limit)
+    ).all()
+    out = []
+    for record, public_id in rows:
+        data = {column.name: getattr(record, column.name) for column in PaymentRecord.__table__.columns}
+        data["order_id"] = public_id
+        out.append(data)
+    return out

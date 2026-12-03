@@ -27,7 +27,7 @@ from app.models.order import Order, OrderItem
 from app.models.plant_variant import PlantVariant
 from app.services.accounts import addresses, profile
 from app.services.cart import DEFAULT_CURRENCY, line_problems
-from app.services.orders import cancelling, emails, numbering, stock
+from app.services.orders import cancelling, emails, money, numbering, stock
 from app.services.orders import statuses as s
 from app.services.variants import effective_availability
 
@@ -258,6 +258,15 @@ def place(
             **_problem_lines(db, user, items, address),
         )
 
+    if len({item.variant.currency for item in items}) != 1:
+        # Rupees and anything else can't be added up into one total.
+        logger.error("A cart mixed currencies at checkout")
+        _refuse(
+            CART_PROBLEMS,
+            "Some plants in your cart can't be ordered together. Please message us on WhatsApp.",
+            **_problem_lines(db, user, items, address),
+        )
+
     fresh = _build_preview(db, user, items, address)
     if fresh["total_minor"] != expected_total_minor:
         _refuse(
@@ -339,6 +348,20 @@ def place(
                 line_total_minor=variant.price_minor * item.quantity,
                 stock_taken=taken,
             )
+        )
+
+    db.flush()
+    problem = money.totals_problem(db, order)
+    if problem:
+        # Can't happen: the lines and the totals come from the same preview. If
+        # it ever does, no order is saved rather than one with a wrong total.
+        logger.error("An order at checkout didn't add up (%s); nothing was saved", problem)
+        db.rollback()
+        _refuse(
+            money.TOTAL_MISMATCH,
+            "Something went wrong working out your total, so nothing was ordered or "
+            "charged. Please try again, or message us on WhatsApp.",
+            http=status.HTTP_500_INTERNAL_SERVER_ERROR,
         )
 
     s.record(

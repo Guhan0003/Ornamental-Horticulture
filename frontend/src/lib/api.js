@@ -350,6 +350,13 @@ export const getPaymentConfig = () => request('/payments/config')
 /** Payments the shop has taken. Admin only, and only a list. */
 export const listPayments = () => request('/admin/payments', { auth: true })
 
+/** After-payment follow-ups that gave up (the "Order received" email, ...). Admin only. */
+export const listFailedPaymentTasks = () => request('/admin/payments/tasks?status=failed', { auth: true })
+
+/** Start a failed follow-up over; it runs straight away. */
+export const retryPaymentTask = (id) =>
+  request(`/admin/payments/tasks/${id}/retry`, { method: 'POST', auth: true })
+
 /** Upload a photo; returns { url, placeholder, background, width, height, size_bytes }. */
 export function uploadImage(file) {
   const form = new FormData()

@@ -1350,3 +1350,43 @@
     grid-column: 1 / -1;
   }
 }
+
+/* Follow-ups a payment set off that kept failing, above the list. */
+.pay-stuck {
+  margin: 0 0 1.25rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid rgba(232, 140, 110, 0.45);
+  border-radius: 0.75rem;
+}
+
+.pay-stuck h2 {
+  margin: 0 0 0.6rem;
+  font-size: 1rem;
+}
+
+.pay-stuck ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.pay-stuck li {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 0.5rem 1rem;
+  align-items: baseline;
+  font-size: 0.92rem;
+}
+
+.pay-stuck__error {
+  color: var(--ink-dim);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 40rem) {
+  .pay-stuck li {
+    grid-template-columns: 1fr;
+  }
+}

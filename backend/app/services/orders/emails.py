@@ -165,21 +165,31 @@ def build_order_received_email(
     return OrderEmail(subject, text, html)
 
 
-def send_order_received(db: Session, order: Order) -> bool:
+def deliver_order_received(db: Session, order: Order) -> bool:
     """
     Send "Order received" if the order has a verified email to send it to.
-    Returns whether it was handed to the provider. Never raises.
+    Returns whether there was one to send. Raises when the provider did not take
+    it, so the after-payment trigger can try again (orders/after_payment.py).
     """
     if not order.contact_email:
         return False
     if settings.EMAIL_PROVIDER == "console" and settings.is_production:
         return False
+    email = build_order_received_email(
+        order, items_of(db, order), settings.PUBLIC_SITE_URL, production=settings.is_production
+    )
+    get_email_sender().send(order.contact_email, email.subject, email.text, email.html)
+    return True
+
+
+def send_order_received(db: Session, order: Order) -> bool:
+    """
+    deliver_order_received for an order placed without online payment, where
+    nothing will try again. Returns whether it was handed to the provider. Never
+    raises.
+    """
     try:
-        email = build_order_received_email(
-            order, items_of(db, order), settings.PUBLIC_SITE_URL, production=settings.is_production
-        )
-        get_email_sender().send(order.contact_email, email.subject, email.text, email.html)
+        return deliver_order_received(db, order)
     except Exception:  # noqa: BLE001 - an email must never fail an order
         logger.warning("Order %s: the 'Order received' email was not sent.", order.number, exc_info=True)
         return False
-    return True

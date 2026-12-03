@@ -6,6 +6,9 @@ Payments, under /api/v1.
     POST /payments/payu/webhook      PayU's server-to-server notice
     POST /payments/razorpay/webhook  Razorpay's (built, unused)
     GET  /admin/payments             the dashboard's list of payment attempts
+    GET  /admin/payments/records     the payment records, each as written when the money arrived
+    GET  /admin/payments/tasks       the after-payment tasks (?status=failed for the stuck ones)
+    POST /admin/payments/tasks/{id}/retry   start a failed task over
 
 The return and the webhooks are not signed in as anyone: PayU's page posts the
 browser back, and the providers call the webhooks themselves. The signature is
@@ -22,8 +25,13 @@ from fastapi.responses import RedirectResponse
 
 from app.api.deps import CurrentUser, DbSession
 from app.core.config import settings
-from app.schemas.payment import AdminPaymentRead, PaymentConfig
-from app.services.orders import payments
+from app.schemas.payment import (
+    AdminAfterPaymentTask,
+    AdminPaymentRead,
+    AdminPaymentRecord,
+    PaymentConfig,
+)
+from app.services.orders import after_payment, payments
 from app.services.providers.payments import PaymentRejected
 
 public_router = APIRouter()
@@ -114,3 +122,31 @@ def list_payments(
 ):
     """The latest payment attempts: order, amount, status, method, PayU's ids. Read only."""
     return payments.list_recent(db, limit)
+
+
+@admin_router.get("/records", response_model=list[AdminPaymentRecord])
+def list_payment_records(
+    db: DbSession,
+    _: CurrentUser,
+    limit: int = Query(default=50, ge=1, le=200),
+):
+    """Payment records, newest first, each exactly as written when the money arrived."""
+    return payments.list_records(db, limit)
+
+
+@admin_router.get("/tasks", response_model=list[AdminAfterPaymentTask])
+def list_after_payment_tasks(
+    db: DbSession,
+    _: CurrentUser,
+    task_status: str | None = Query(default=None, alias="status", pattern="^(pending|done|failed)$"),
+    limit: int = Query(default=50, ge=1, le=200),
+):
+    """What each payment set off, and how it went. ?status=failed for the stuck ones."""
+    return after_payment.list_tasks(db, task_status, limit)
+
+
+@admin_router.post("/tasks/{task_id}/retry", status_code=status.HTTP_204_NO_CONTENT)
+def retry_after_payment_task(task_id: int, db: DbSession, _: CurrentUser):
+    """Start a failed task over, and run it now. 404 when no failed task has that id."""
+    if not after_payment.retry(db, task_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No failed task with that id")
