@@ -1390,3 +1390,870 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* ---------------------------------------------------------------
+   Orders: one column, read on a phone at the counter.
+   --------------------------------------------------------------- */
+
+.admin__count {
+  display: inline-block;
+  min-width: 1.3rem;
+  margin-left: 0.4rem;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: var(--warn);
+  color: #06150d;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.3rem;
+  text-align: center;
+}
+
+@media (max-width: 40rem) {
+  .admin__nav {
+    order: 3;
+    width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .admin__nav a {
+    flex: 0 0 auto;
+  }
+}
+
+.ord-page {
+  max-width: 40rem;
+  margin: 0 auto;
+}
+
+.ord-head h1 {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.ord-head__unseen {
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: 0.95rem;
+  color: var(--warn);
+}
+
+.ord-head__tools {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.ord-search {
+  display: block;
+}
+
+.ord-search input {
+  width: 100%;
+  padding: 0.7rem 1rem;
+  font: inherit;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
+
+.ord-search input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.ord-message {
+  margin: 1rem 0 0;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid rgba(240, 201, 135, 0.45);
+  border-radius: 0.6rem;
+  background: rgba(240, 201, 135, 0.1);
+  font-size: 0.9rem;
+}
+
+.ord-group {
+  margin-top: 1.75rem;
+}
+
+.ord-group__title {
+  margin: 0 0 0.75rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+}
+
+.ord-cards {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.ord-more {
+  display: flex;
+  margin: 1rem auto 0;
+}
+
+.ord-waiting {
+  margin: 1.5rem 0 0;
+  font-size: 0.88rem;
+  color: var(--ink-dim);
+}
+
+/* ---- a card ---- */
+
+.ord-card {
+  position: relative;
+  padding: 0.9rem 1rem;
+  border: 1px solid rgba(242, 239, 228, 0.12);
+  border-radius: 0.9rem;
+  background: var(--panel);
+}
+
+.ord-card.is-unseen {
+  border-color: rgba(240, 201, 135, 0.55);
+}
+
+.ord-card__head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+}
+
+.ord-dot {
+  flex: none;
+  align-self: center;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  background: var(--warn);
+}
+
+.ord-card__time {
+  color: var(--ink-dim);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The number opens the order; its hit area stretches over the whole card. */
+.ord-card__open {
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.ord-card__open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.ord-card__open:focus-visible::after {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.ord-card__total {
+  margin-left: auto;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ord-card__who,
+.ord-card__where {
+  margin: 0.3rem 0 0;
+  font-size: 0.9rem;
+}
+
+.ord-card__where {
+  color: var(--ink-dim);
+}
+
+.ord-lines,
+.ord-items,
+.ord-pick__list {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.ord-line,
+.ord-item {
+  display: grid;
+  grid-template-columns: 2.75rem 1fr auto;
+  gap: 0.75rem;
+  align-items: center;
+  font-size: 0.92rem;
+}
+
+.ord-line__photo {
+  display: block;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 0.5rem;
+  object-fit: cover;
+  background: var(--panel-2);
+}
+
+.ord-line__size,
+.ord-pick__orders {
+  color: var(--ink-dim);
+}
+
+.ord-line__qty {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ord-card__stage {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-top: 0.85rem;
+}
+
+.ord-stage {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.ord-stage.is-cancelled,
+.ord-stage.is-awaiting {
+  color: var(--ink-dim);
+}
+
+.ord-flag {
+  display: inline-block;
+  padding: 0.1rem 0.55rem;
+  margin-right: 0.35rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 0.78rem;
+  color: var(--warn);
+}
+
+.ord-flag--ok {
+  color: var(--accent);
+}
+
+.ord-flag--refund {
+  color: var(--danger);
+  border-color: rgba(220, 120, 120, 0.45);
+}
+
+/* Paid — Sent to hub — Delivered */
+.ord-track {
+  list-style: none;
+  display: flex;
+  margin: 0.6rem 0 0;
+  padding: 0;
+  font-size: 0.78rem;
+  color: var(--ink-dim);
+}
+
+.ord-track__step {
+  flex: 1;
+  position: relative;
+  padding-top: 0.75rem;
+}
+
+.ord-track__step::before {
+  content: "";
+  position: absolute;
+  top: 0.2rem;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--line);
+}
+
+.ord-track__step::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+}
+
+.ord-track__step.is-done,
+.ord-track__step.is-current {
+  color: var(--ink);
+}
+
+.ord-track__step.is-done::before {
+  background: var(--accent);
+}
+
+.ord-track__step.is-done::after,
+.ord-track__step.is-current::after {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.ord-track__step.is-current {
+  font-weight: 600;
+}
+
+/* The button and the Payments link sit above the card's stretched hit area. */
+.ord-next {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.85rem;
+}
+
+.ord-next__button {
+  min-width: 9rem;
+}
+
+.ord-next__link {
+  color: var(--accent);
+  font-size: 0.9rem;
+}
+
+/* ---- earlier days ---- */
+
+.ord-days {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.ord-days__row {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  padding: 0.8rem 1rem;
+  font: inherit;
+  color: var(--ink);
+  text-align: left;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  cursor: pointer;
+}
+
+.ord-days__row:hover {
+  background: rgba(242, 239, 228, 0.05);
+}
+
+.ord-days .ord-cards {
+  margin-top: 0.6rem;
+}
+
+/* ---- to pack ---- */
+
+.ord-pick {
+  margin-top: 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: 0.9rem;
+}
+
+.ord-pick__toggle {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.8rem 1rem;
+  font: inherit;
+  color: var(--ink);
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: inherit;
+  cursor: pointer;
+}
+
+.ord-pick__toggle:disabled {
+  cursor: default;
+}
+
+.ord-pick__title {
+  font-weight: 600;
+}
+
+.ord-pick__sum {
+  color: var(--ink-dim);
+  font-size: 0.9rem;
+}
+
+.ord-pick__chevron {
+  margin-left: auto;
+}
+
+.ord-pick__list {
+  margin: 0;
+  padding: 0 1rem 1rem;
+}
+
+/* ---- the new-order notice ---- */
+
+.ord-notice {
+  position: fixed;
+  left: 50%;
+  bottom: calc(1rem + env(safe-area-inset-bottom));
+  z-index: 40;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: min(36rem, calc(100% - 2rem));
+  padding: 0.7rem 0.75rem 0.7rem 1rem;
+  border: 1px solid rgba(127, 214, 162, 0.45);
+  border-radius: 0.9rem;
+  background: var(--panel-2);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  font-size: 0.92rem;
+}
+
+.ord-notice > span {
+  flex: 1;
+}
+
+.ord-notice__close {
+  padding: 0 0.3rem;
+  font-size: 1.3rem;
+  line-height: 1;
+  color: var(--ink-dim);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+/* ---- one order, over the list ---- */
+
+body.has-sheet {
+  overflow: hidden;
+}
+
+.ord-detail {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--bg);
+}
+
+.ord-detail__inner {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 1.25rem 1.25rem 4rem;
+}
+
+.ord-detail__back {
+  padding: 0;
+  font: inherit;
+  font-size: 0.9rem;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.ord-detail__head h1 {
+  margin: 0.25rem 0 0;
+  font-family: 'Fraunces', Georgia, serif;
+  font-weight: 400;
+  font-size: 1.7rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.ord-section {
+  margin-top: 1.5rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+}
+
+.ord-section h2 {
+  margin: 0 0 0.6rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+}
+
+.ord-section p {
+  margin: 0.3rem 0 0;
+}
+
+.ord-section--end {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.ord-detail__tools {
+  margin-top: 0.85rem;
+}
+
+.ord-detail__name {
+  font-weight: 600;
+}
+
+.ord-contact {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.ord-contact > span {
+  margin-right: 0.25rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.ord-detail__email {
+  color: var(--ink-dim);
+  overflow-wrap: anywhere;
+}
+
+.ord-address {
+  display: grid;
+  gap: 0.15rem;
+  font-style: normal;
+}
+
+.ord-inline-link {
+  color: var(--accent);
+}
+
+.ord-note {
+  margin: 0.9rem 0 0;
+  padding: 0.7rem 0.9rem;
+  border-left: 3px solid var(--warn);
+  background: rgba(240, 201, 135, 0.07);
+  white-space: pre-line;
+}
+
+.ord-note__label {
+  display: block;
+  margin-bottom: 0.2rem;
+  font-size: 0.78rem;
+  color: var(--ink-dim);
+}
+
+.ord-item__name {
+  display: grid;
+}
+
+.ord-item__each {
+  font-size: 0.82rem;
+  color: var(--ink-dim);
+}
+
+.ord-item__total {
+  font-variant-numeric: tabular-nums;
+}
+
+.ord-sums {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0.9rem 0 0;
+  padding-top: 0.7rem;
+  border-top: 1px dashed var(--line);
+}
+
+.ord-sums div {
+  display: flex;
+  justify-content: space-between;
+}
+
+.ord-sums dt,
+.ord-sums dd {
+  margin: 0;
+}
+
+.ord-sums__total {
+  font-weight: 600;
+  font-size: 1.05rem;
+}
+
+.ord-facts {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0.75rem 0;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  font-size: 0.88rem;
+}
+
+.ord-facts__row {
+  display: grid;
+  grid-template-columns: 8.5rem 1fr;
+  gap: 0.5rem;
+}
+
+.ord-facts dt {
+  color: var(--ink-dim);
+}
+
+.ord-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.ord-history {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.6rem;
+  font-size: 0.88rem;
+}
+
+.ord-history li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.1rem 0.75rem;
+}
+
+.ord-history time {
+  grid-column: 1 / -1;
+  font-size: 0.78rem;
+  color: var(--ink-dim);
+}
+
+.ord-history__note {
+  color: var(--ink-dim);
+}
+
+.ord-history__who {
+  font-size: 0.78rem;
+  color: var(--ink-dim);
+}
+
+/* ---- asking first ---- */
+
+.ord-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: end center;
+  padding: 1rem;
+  background: rgba(4, 12, 8, 0.6);
+}
+
+@media (min-width: 40rem) {
+  .ord-modal {
+    place-items: center;
+  }
+}
+
+.ord-modal__box {
+  width: min(26rem, 100%);
+  padding: 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--panel);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+}
+
+.ord-modal__box h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.ord-modal__detail {
+  margin: 0.5rem 0 0;
+  color: var(--ink-dim);
+  font-size: 0.92rem;
+}
+
+.ord-modal__reason {
+  display: grid;
+  gap: 0.35rem;
+  margin-top: 1rem;
+  font-size: 0.85rem;
+  color: var(--ink-dim);
+}
+
+.ord-modal__reason textarea {
+  padding: 0.6rem 0.75rem;
+  font: inherit;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  resize: vertical;
+}
+
+.ord-modal .form__error {
+  margin-top: 0.85rem;
+}
+
+.ord-modal__buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-top: 1.25rem;
+}
+
+/* ---------------------------------------------------------------
+   The packing slip: plain black on white, for A4 and a phone's print.
+   --------------------------------------------------------------- */
+
+body.is-slip {
+  background: #fff;
+  color: #111;
+  color-scheme: light;
+}
+
+:root:has(body.is-slip) {
+  color-scheme: light;
+  background: #fff;
+}
+
+.slip {
+  max-width: 42rem;
+  margin: 0 auto;
+  padding: 1.5rem 1.25rem 3rem;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: 1rem;
+  line-height: 1.45;
+  color: #111;
+  background: #fff;
+}
+
+.slip--message {
+  text-align: center;
+  color: #444;
+}
+
+.slip__head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem 1.25rem;
+  flex-wrap: wrap;
+  padding-bottom: 0.75rem;
+  border-bottom: 2px solid #111;
+}
+
+.slip__brand {
+  margin-right: auto;
+  font-family: 'Fraunces', Georgia, serif;
+  font-size: 1.4rem;
+}
+
+.slip__number {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.slip h2 {
+  margin: 1.4rem 0 0.4rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #555;
+}
+
+.slip address {
+  display: grid;
+  gap: 0.1rem;
+  font-style: normal;
+  font-size: 1.05rem;
+}
+
+.slip__note p {
+  margin: 0;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid #999;
+  white-space: pre-line;
+}
+
+.slip__items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.slip__items li {
+  display: grid;
+  grid-template-columns: 1.4rem 1fr auto;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid #ccc;
+  break-inside: avoid;
+}
+
+.slip__tick {
+  width: 1.1rem;
+  height: 1.1rem;
+  border: 1.5px solid #111;
+}
+
+.slip__size {
+  color: #444;
+}
+
+.slip__qty {
+  font-weight: 700;
+  font-size: 1.1rem;
+}
+
+.slip__foot {
+  margin-top: 2rem;
+  font-size: 0.9rem;
+  color: #444;
+}
+
+.slip__actions {
+  display: flex;
+  gap: 0.75rem;
+  margin-top: 2rem;
+}
+
+.slip__actions button {
+  padding: 0.6rem 1.2rem;
+  font: inherit;
+  color: #111;
+  background: #fff;
+  border: 1px solid #111;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+@media print {
+  @page {
+    margin: 14mm;
+  }
+
+  body.is-slip {
+    background: #fff;
+  }
+
+  .slip {
+    max-width: none;
+    padding: 0;
+  }
+
+  .slip__actions {
+    display: none;
+  }
+}

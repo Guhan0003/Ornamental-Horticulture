@@ -208,6 +208,64 @@ While PayU can't be reached, or says a payment is still going through, an expire
 order waits up to 30 minutes more, then is cancelled anyway so its plants go back
 on sale; a payment that lands after that is still kept for a refund.
 
+### The Orders screen (`/admin/orders`)
+
+The shop's private page for its orders, behind the same admin login, one column so
+it reads on a phone. The bar shows "Orders 3": orders the shop hasn't opened yet.
+
+**Three stages, not seven statuses.** The shop sees Paid (stored `placed` /
+`confirmed`), Sent to hub (`packed` / `shipped`) and Delivered (`delivered`), and
+only the next button: from Paid, "Sent to hub" sends `packed`; from Sent to hub,
+"Delivered" sends `delivered`. The mapping lives on the server only
+(`app/services/orders/views.py`: `STAGES`, `SHOP_NEXT`), so a courier step later is
+a server change. Every admin order, row and detail, carries `stage` (`awaiting` /
+`paid` / `sent` / `delivered` / `cancelled`), `shop_next` (`packed` / `delivered` /
+null), `refund_due`, `seen_at` and `paid_at`; `next_status` stays for older callers.
+`shop_next` is null while awaiting payment and once cancelled or delivered. A refund
+due doesn't stop it: an order paid twice is still a real order to send (and stays on
+the pick list); only its second payment goes back. `refund_due` is worked out, never
+stored: cancelled while paid, or any payment record with `refund_due`. It is a flag
+with a link to Payments; refunds themselves are not built yet. Each button asks first, and the status route
+refuses any other move (409) and writes the history with actor `admin`.
+
+**Seen.** `orders.seen_at` (migration `0012`, nullable, no backfill) is set the first
+time the shop opens an order (`POST /orders/{public_id}/seen`, idempotent) or acts on
+it (any status move, cancel, mark paid), and never cleared. Unseen = `seen_at` empty
+and status placed, confirmed, packed or shipped. Reading the list doesn't count.
+
+**Days in India.** The list is read a day at a time in IST (UTC+05:30, no summer
+time): "Still unseen" (unseen orders from earlier days), "Today" (newest first), a
+quiet "2 started, not paid", then earlier days ("2 Dec · 4 orders") to open. The
+board leaves out orders awaiting payment and orders cancelled before they were ever
+paid for (cancelled with payment pending or failed); the search and status filters
+still find them. Earlier days are grouped by the date in the order number
+(SW-YYMMDD-NNNN), which `numbering.py` builds from the India date of `placed_at`, so
+no time-zone SQL is needed on SQLite or Postgres.
+
+**The page** polls every 15 seconds while open (the bar's count every minute and on
+each page change), and raises a notice for each new paid order ("New order · Priya
+Sharma · ₹928 · 2 plants"), a browser notification only once the shop has allowed
+them, and a two-note chime only with "Sound: on". Never for what was there when the
+page opened, never twice. Also: a search box (number, name, phone; every status), a
+folding "To pack" pick list, a packing slip to print (no prices or payment: the box
+may be a gift), and a WhatsApp button with a ready message for the stage, sent by the
+shop from WhatsApp itself. Never shown: row ids, card details, PayU's stored message,
+the email retry (that is the Payments page's).
+
+Routes added under `/api/v1/orders` (admin):
+
+- `GET ?day=YYYY-MM-DD&unseen=true&board=true` beside the existing `status`, `q`,
+  `cursor`, `limit`. Rows gain `lines` (every item's name, size, photo, quantity).
+- `GET /summary` gains `unseen` and `awaiting_today`.
+- `GET /days?before=YYYY-MM-DD&limit=14` → `[{day, count}]`, earlier India days with
+  board orders, newest first.
+- `GET /picklist` → `{items: [{plant_name, variant_label, image_url, quantity,
+  orders}], total_plants, total_orders}`: plants in orders placed or confirmed, any
+  day, refund-due orders left out.
+- `POST /{public_id}/seen` → the order.
+- The detail's payments gain `bank_ref`, `confirmed_via`, `paid_at` and `refund_due`
+  from their payment record (never `provider_payload`).
+
 ### Shipping, returns, support (modules 5–7)
 
 | Table | Columns |
@@ -349,7 +407,7 @@ size picker reads `/plants/{slug}/variants` live and shows only for a plant with
 - [ ] `orders`, `order_items`, `order_events`, status table with tests
 - [ ] Checkout: address, review, place order (`channel = whatsapp`, D4), idempotency
 - [ ] `/orders` and order page with the status timeline; customer cancel before packing
-- [ ] Admin Orders tab
+- [x] Admin Orders screen (`/admin/orders`, see “The Orders screen” above)
 
 **M5 — Payments**
 - [x] PayU hosted checkout is the provider the shop will use; Razorpay Standard Checkout is implemented and left unused until `PAYMENT_PROVIDER=razorpay`

@@ -3,7 +3,7 @@ Checkout and orders, as the API takes and returns them. Field names are the
 column names in app/models/order.py. Money is always paise, as integers.
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -15,6 +15,11 @@ OrderStatus = Literal[
     "awaiting_payment", "placed", "confirmed", "packed", "shipped", "delivered", "cancelled"
 ]
 PaymentStatus = Literal["due", "pending", "paid", "failed", "refunded"]
+# The shop's stages on the Orders screen (services/orders/views.py STAGES):
+# "sent" is "Sent to hub".
+Stage = Literal["awaiting", "paid", "sent", "delivered", "cancelled"]
+# The status the Orders screen's one button sends.
+ShopNext = Literal["packed", "delivered"]
 # What stands between the customer and placing the order.
 Blocker = Literal["name_required", "phone_required", "address_required", "cart_empty", "cart_problems"]
 
@@ -221,9 +226,28 @@ class PaymentRead(BaseModel):
     failure_reason: str
     created_at: datetime
     updated_at: datetime
+    # From the payment's record, once money arrived; null before.
+    bank_ref: str | None
+    confirmed_via: str | None
+    paid_at: datetime | None
+    refund_due: bool
 
 
-class AdminOrderRead(OrderFields):
+class BoardFields(BaseModel):
+    """What the Orders screen needs beside the order itself."""
+
+    stage: Stage
+    # The status the one button moves it to; null for no button (awaiting
+    # payment, cancelled, delivered, or a refund due).
+    shop_next: ShopNext | None
+    # Cancelled after it was paid, or money arrived that has to go back.
+    refund_due: bool
+    # When the shop first opened it or acted on it; null is unseen.
+    seen_at: datetime | None
+    paid_at: datetime | None
+
+
+class AdminOrderRead(OrderFields, BoardFields):
     account_deleted: bool
     events: list[AdminEvent]
     payments: list[PaymentRead]
@@ -233,13 +257,47 @@ class AdminOrderRead(OrderFields):
     can_mark_paid: bool
 
 
-class AdminOrderSummary(OrderSummary):
+class OrderLine(BaseModel):
+    plant_name: str
+    variant_label: str
+    image_url: str
+    quantity: int
+
+
+class AdminOrderSummary(OrderSummary, BoardFields):
     contact_name: str
     contact_phone: str
     city: str
     state: str
     pincode: str
     payment_provider: str
+    # Every line of the order, for the card.
+    lines: list[OrderLine]
+
+
+class PickItem(BaseModel):
+    plant_name: str
+    variant_label: str
+    image_url: str
+    # How many to pack, across every order.
+    quantity: int
+    # How many orders want it.
+    orders: int
+
+
+class PickList(BaseModel):
+    """Every plant still to get ready: paid, not yet sent to the hub."""
+
+    items: list[PickItem]
+    total_plants: int
+    total_orders: int
+
+
+class OrderDay(BaseModel):
+    # A day in India.
+    day: date
+    # Orders on the board that day.
+    count: int
 
 
 class AdminOrderList(BaseModel):
@@ -269,3 +327,7 @@ class OrderCounts(BaseModel):
     total: int
     # Not cancelled, payment still to collect.
     payment_due: int
+    # Placed, confirmed, packed or shipped, and not yet opened by the shop.
+    unseen: int
+    # Started today (in India) and still awaiting payment.
+    awaiting_today: int

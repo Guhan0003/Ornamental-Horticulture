@@ -4,7 +4,13 @@ and the short rows their lists are made of.
 
 Field names are the column names, so the contract and the tables read the same.
 Nothing internal goes out to a customer: no row ids, no account id, no
-idempotency key, and no note the shop wrote for itself.
+idempotency key, and no note the shop wrote for itself. Nor to the shop: no row
+ids, and never a provider's stored message (`provider_payload`).
+
+The Orders screen shows the shop three stages, not seven statuses: Paid,
+Sent to hub, Delivered (`stage`), and one button for the next (`shop_next`).
+Which status is which stage is decided here, in STAGES, so adding a courier
+step later is a change on the server only.
 """
 
 from datetime import datetime
@@ -13,7 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.models.order import Order, OrderEvent, OrderItem, Payment
+from app.models.order import Order, OrderEvent, OrderItem, Payment, PaymentRecord
 from app.services.orders import statuses as s
 
 ADDRESS_FIELDS = (
@@ -71,6 +77,24 @@ ITEM_FIELDS = (
 )
 CUSTOMER_CANCELLABLE = (s.AWAITING_PAYMENT, s.PLACED, s.CONFIRMED)
 
+# The Orders screen's stages: each status, as the shop sees it.
+STAGE_AWAITING = "awaiting"
+STAGE_PAID = "paid"
+STAGE_SENT = "sent"  # "Sent to hub"
+STAGE_DELIVERED = "delivered"
+STAGE_CANCELLED = "cancelled"
+STAGES = {
+    s.AWAITING_PAYMENT: STAGE_AWAITING,
+    s.PLACED: STAGE_PAID,
+    s.CONFIRMED: STAGE_PAID,
+    s.PACKED: STAGE_SENT,
+    s.SHIPPED: STAGE_SENT,
+    s.DELIVERED: STAGE_DELIVERED,
+    s.CANCELLED: STAGE_CANCELLED,
+}
+# The status each stage's one button sends. The status route checks it again.
+SHOP_NEXT = {STAGE_PAID: s.PACKED, STAGE_SENT: s.DELIVERED}
+
 
 def items_of(db: Session, order: Order) -> list[OrderItem]:
     return list(
@@ -110,6 +134,57 @@ def pay_by(order: Order) -> datetime | None:
     return order.placed_at + s.PAYMENT_WINDOW
 
 
+def stage(order: Order) -> str:
+    """Which of the shop's stages the order is in."""
+    return STAGES[order.status]
+
+
+def shop_next(order: Order) -> str | None:
+    """
+    The status the Orders screen's one button moves the order to, or None: an
+    order still awaiting payment, cancelled or delivered has no button.
+
+    A refund due doesn't stop it. A cancelled order has no button anyway; an
+    order paid twice is still a real order to send, and only its second
+    payment goes back.
+    """
+    return SHOP_NEXT.get(stage(order))
+
+
+def refunds_due(db: Session, orders: list[Order]) -> set[int]:
+    """
+    The ids of the orders a refund is due on: cancelled after being paid, or
+    with a payment that arrived when it shouldn't have (after cancelling, or a
+    second one). One query for the whole list. Worked out, never stored.
+    """
+    due = {
+        order.id
+        for order in orders
+        if order.status == s.CANCELLED and order.payment_status == s.PAID
+    }
+    ids = [order.id for order in orders]
+    if ids:
+        due.update(
+            db.scalars(
+                select(PaymentRecord.order_id)
+                .where(PaymentRecord.order_id.in_(ids), PaymentRecord.refund_due.is_(True))
+                .distinct()
+            )
+        )
+    return due
+
+
+def _board(order: Order, refund_due: bool) -> dict:
+    """What the Orders screen needs beside the order's own fields."""
+    return {
+        "stage": stage(order),
+        "shop_next": shop_next(order),
+        "refund_due": refund_due,
+        "seen_at": order.seen_at,
+        "paid_at": order.paid_at,
+    }
+
+
 def item_view(item: OrderItem) -> dict:
     return {field: getattr(item, field) for field in ITEM_FIELDS}
 
@@ -142,12 +217,44 @@ def for_customer(db: Session, order: Order) -> dict:
     }
 
 
+def payments_of(db: Session, order: Order) -> list[dict]:
+    """
+    Each attempt to pay, oldest first, with what its payment record says when
+    money arrived: the bank's reference, how it was confirmed, when. Never the
+    provider's stored message.
+    """
+    rows = db.execute(
+        select(Payment, PaymentRecord)
+        .outerjoin(PaymentRecord, PaymentRecord.payment_id == Payment.id)
+        .where(Payment.order_id == order.id)
+        .order_by(Payment.created_at, Payment.id)
+    ).all()
+    return [
+        {
+            "provider": payment.provider,
+            "amount_minor": payment.amount_minor,
+            "currency": payment.currency,
+            "status": payment.status,
+            "provider_order_id": payment.provider_order_id,
+            "provider_payment_id": payment.provider_payment_id,
+            "method": payment.method,
+            "failure_reason": payment.failure_reason,
+            "created_at": payment.created_at,
+            "updated_at": payment.updated_at,
+            "bank_ref": record.bank_ref if record else None,
+            "confirmed_via": record.confirmed_via if record else None,
+            "paid_at": record.paid_at if record else None,
+            "refund_due": bool(record and record.refund_due),
+        }
+        for payment, record in rows
+    ]
+
+
 def for_admin(db: Session, order: Order) -> dict:
-    payments = db.scalars(
-        select(Payment).where(Payment.order_id == order.id).order_by(Payment.created_at, Payment.id)
-    )
+    refund_due = order.id in refunds_due(db, [order])
     return {
         **_base(order),
+        **_board(order, refund_due),
         "account_deleted": order.user_id is None,
         "items": [item_view(item) for item in items_of(db, order)],
         "events": [
@@ -161,21 +268,7 @@ def for_admin(db: Session, order: Order) -> dict:
             }
             for event in events_of(db, order)
         ],
-        "payments": [
-            {
-                "provider": payment.provider,
-                "amount_minor": payment.amount_minor,
-                "currency": payment.currency,
-                "status": payment.status,
-                "provider_order_id": payment.provider_order_id,
-                "provider_payment_id": payment.provider_payment_id,
-                "method": payment.method,
-                "failure_reason": payment.failure_reason,
-                "created_at": payment.created_at,
-                "updated_at": payment.updated_at,
-            }
-            for payment in payments
-        ],
+        "payments": payments_of(db, order),
         "next_status": next_status(order),
         "can_cancel": order.status not in s.FINAL,
         "can_mark_paid": order.payment_status == s.DUE and order.status != s.CANCELLED,
@@ -221,13 +314,54 @@ def customer_summary(order: Order, first: tuple[OrderItem, int] | None) -> dict:
     }
 
 
-def admin_summary(order: Order, first: tuple[OrderItem, int] | None) -> dict:
+def lines_of(db: Session, order_ids: list[int]) -> dict[int, list[OrderItem]]:
+    """Every line of each order, in order, for a page of the shop's list. One query."""
+    found: dict[int, list[OrderItem]] = {}
+    if not order_ids:
+        return found
+    rows = db.scalars(
+        select(OrderItem).where(OrderItem.order_id.in_(order_ids)).order_by(OrderItem.id)
+    )
+    for item in rows:
+        found.setdefault(item.order_id, []).append(item)
+    return found
+
+
+def admin_rows(db: Session, orders: list[Order]) -> list[dict]:
+    """A page of the shop's list. Two queries however long the page is."""
+    lines = lines_of(db, [order.id for order in orders])
+    due = refunds_due(db, orders)
+    rows = []
+    for order in orders:
+        items = lines.get(order.id, [])
+        first = (items[0], len(items)) if items else None
+        rows.append(admin_summary(order, first, items, order.id in due))
+    return rows
+
+
+def admin_summary(
+    order: Order,
+    first: tuple[OrderItem, int] | None,
+    lines: list[OrderItem] | None = None,
+    refund_due: bool = False,
+) -> dict:
     return {
         **customer_summary(order, first),
+        **_board(order, refund_due),
         "contact_name": order.contact_name,
         "contact_phone": order.contact_phone,
         "city": order.city,
         "state": order.state,
         "pincode": order.pincode,
         "payment_provider": order.payment_provider,
+        # Every line, for the card: the photo, the name, the size, how many.
+        "lines": [
+            {
+                "plant_name": item.plant_name,
+                "variant_label": item.variant_label,
+                "image_url": item.image_url,
+                "quantity": item.quantity,
+            }
+            for item in lines or []
+        ],
     }

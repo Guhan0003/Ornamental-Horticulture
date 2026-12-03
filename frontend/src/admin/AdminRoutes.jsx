@@ -10,6 +10,8 @@ import AddPlant from './pages/AddPlant.jsx'
 import EditPlant from './pages/EditPlant.jsx'
 import Settings from './pages/Settings.jsx'
 import Payments from './pages/Payments.jsx'
+import Orders from './pages/Orders.jsx'
+import PackingSlip from './orders/PackingSlip.jsx'
 
 /**
  * The public pages are cream; the dashboard keeps its dark forest palette. This
@@ -45,6 +47,16 @@ export default function AdminRoutes() {
       <Routes>
         <Route path="login" element={<Login />} />
 
+        {/* The packing slip prints on its own plain page, without the dashboard's bar. */}
+        <Route
+          path="orders/:publicId/slip"
+          element={
+            <RequireAuth>
+              <PackingSlip />
+            </RequireAuth>
+          }
+        />
+
         <Route
           element={
             <RequireAuth>
@@ -56,6 +68,7 @@ export default function AdminRoutes() {
           <Route path="new" element={<AddPlant />} />
           <Route path="plants/:slug" element={<EditPlant />} />
           <Route path="settings" element={<Settings />} />
+          <Route path="orders" element={<Orders />} />
           <Route path="payments" element={<Payments />} />
         </Route>
 

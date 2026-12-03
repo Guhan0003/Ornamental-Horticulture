@@ -50,7 +50,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.models.order import Order, Payment, PaymentEvent, PaymentRecord
-from app.services.orders import after_payment, money
+from app.services.orders import after_payment, money, seen
 from app.services.orders import statuses as s
 from app.services.orders.views import items_of
 from app.services.providers.payments import (
@@ -695,6 +695,7 @@ def mark_paid(db: Session, order: Order, note: str = "") -> Order:
     order.payment_status = s.PAID
     order.paid_at = now
     order.updated_at = now
+    seen.note(order, now)
     s.record(db, order, actor=s.ADMIN, note=note or "Payment collected.", now=now)
     by_hand = VerifiedPayment(outcome="captured", receipt="", details={"note": note} if note else {})
     _write_record(

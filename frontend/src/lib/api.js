@@ -357,6 +357,54 @@ export const listFailedPaymentTasks = () => request('/admin/payments/tasks?statu
 export const retryPaymentTask = (id) =>
   request(`/admin/payments/tasks/${id}/retry`, { method: 'POST', auth: true })
 
+/* ---------------- the shop's orders ---------------- */
+
+const orderPath = (publicId) => `/orders/${encodeURIComponent(publicId)}`
+
+/**
+ * The shop's orders, newest first: { items, next_cursor }. `params` may hold
+ * status, q, day (an India date, YYYY-MM-DD), unseen, board, cursor and limit;
+ * empty ones are left out.
+ */
+export function listOrders(params = {}) {
+  const query = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== '' && value !== false) query.set(key, String(value))
+  }
+  const text = query.toString()
+  return request(`/orders${text ? `?${text}` : ''}`, { auth: true })
+}
+
+/** How many in each status, how many unseen, how many started today and not paid. */
+export const getOrderSummary = () => request('/orders/summary', { auth: true })
+
+/** Earlier India days with orders: [{ day, count }], newest first. */
+export function listOrderDays({ before, limit } = {}) {
+  const query = new URLSearchParams()
+  if (before) query.set('before', before)
+  if (limit) query.set('limit', String(limit))
+  const text = query.toString()
+  return request(`/orders/days${text ? `?${text}` : ''}`, { auth: true })
+}
+
+/** Every plant still to pack: { items, total_plants, total_orders }. */
+export const getPickList = () => request('/orders/picklist', { auth: true })
+
+/** One order, everything about it. */
+export const getOrder = (publicId) => request(orderPath(publicId), { auth: true })
+
+/** The shop opened the order; returns it. Safe to send again. */
+export const markOrderSeen = (publicId) =>
+  request(`${orderPath(publicId)}/seen`, { method: 'POST', auth: true })
+
+/** Move an order on, or cancel it (`to: 'cancelled'` with a reason). Returns it. */
+export const changeOrderStatus = (publicId, to, { note = '', reason = '' } = {}) =>
+  request(`${orderPath(publicId)}/status`, { method: 'POST', body: body({ to, note, reason }), auth: true })
+
+/** The shop collected the money itself. Returns the order. */
+export const markOrderPaid = (publicId, note = '') =>
+  request(`${orderPath(publicId)}/payment`, { method: 'POST', body: body({ status: 'paid', note }), auth: true })
+
 /** Upload a photo; returns { url, placeholder, background, width, height, size_bytes }. */
 export function uploadImage(file) {
   const form = new FormData()

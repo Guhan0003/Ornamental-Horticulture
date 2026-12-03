@@ -1,13 +1,14 @@
 """
 What the shop does to an order from the dashboard: move it along, or cancel it.
-Marking an order paid by hand is payments.mark_paid.
+Marking an order paid by hand is payments.mark_paid. Either also marks the
+order seen (seen.py): the shop can't act on an order without having seen it.
 """
 
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.models.order import Order
-from app.services.orders import cancelling
+from app.services.orders import cancelling, seen
 from app.services.orders import statuses as s
 
 BAD_TRANSITION = "bad_transition"
@@ -42,5 +43,6 @@ def change_status(db: Session, order: Order, to: str, note: str = "", reason: st
         cancelling.cancel(db, order, actor=s.ADMIN, reason=reason)
     else:
         s.move(db, order, to, actor=s.ADMIN, note=(note or "").strip())
+    seen.note(order)
     db.commit()
     return order

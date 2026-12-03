@@ -927,6 +927,9 @@ def test_the_summary_counts_each_status(shop, customer):
         },
         "total": 4,
         "payment_due": 2,
+        # Each order the shop acted on is seen; only the last is still unseen.
+        "unseen": 1,
+        "awaiting_today": 0,
     }
 
 
