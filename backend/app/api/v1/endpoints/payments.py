@@ -18,6 +18,7 @@ for the provider the shop is using; any other is 404.
 Starting a payment is the customer's, under /account/orders/{id}/pay.
 """
 
+import logging
 from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
@@ -33,6 +34,8 @@ from app.schemas.payment import (
 )
 from app.services.orders import after_payment, payments
 from app.services.providers.payments import PaymentRejected
+
+logger = logging.getLogger("stomatalworld.payments")
 
 public_router = APIRouter()
 admin_router = APIRouter()
@@ -76,11 +79,22 @@ async def payu_return(request: Request, db: DbSession):
     _selected("payu")
     form = await request.form()
     fields = {key: value for key, value in form.items() if isinstance(value, str)}
-    order = payments.confirm_return(db, fields)
+    try:
+        order = payments.confirm_return(db, fields)
+    except Exception:  # noqa: BLE001 - the customer must get back to the shop, whatever broke
+        # Their money is not lost: the order page asks PayU again, and so does
+        # the webhook. An error page here would leave them on the API's address.
+        db.rollback()
+        logger.exception("A PayU return could not be applied")
+        order = None
     if order is None:
-        # Not believed: still send them to their order if the txnid is one we
-        # gave out, so they can see it is unpaid and try again.
-        order = payments.order_for_receipt(db, fields.get("txnid", ""))
+        # Not believed (or not applied): still send them to their order if the
+        # txnid is one we gave out, so they can see where it stands.
+        try:
+            order = payments.order_for_receipt(db, fields.get("txnid", ""))
+        except Exception:  # noqa: BLE001
+            db.rollback()
+            logger.exception("A PayU return's order could not be looked up")
     if order is None:
         return RedirectResponse(_shop("/orders"), status_code=status.HTTP_303_SEE_OTHER)
     return RedirectResponse(

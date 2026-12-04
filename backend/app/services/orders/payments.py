@@ -264,6 +264,15 @@ def apply(db: Session, verified: VerifiedPayment, via: str) -> Order | None:
         logger.warning("A verified payment result named no attempt we know")
         return None
     order = s.lock(db, payment.order_id)
+    # Read the attempt again now the order is locked: the browser's return and
+    # PayU's webhook often land together, and the one that waited for the lock
+    # must see what the other wrote, or it would take one payment for two.
+    payment = db.scalar(
+        select(Payment)
+        .where(Payment.id == payment.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     if payment.status == SUCCEEDED or verified.outcome == "pending":
         return order
 
@@ -294,7 +303,15 @@ def apply(db: Session, verified: VerifiedPayment, via: str) -> Order | None:
     payment.provider_payment_id = verified.provider_payment_id or payment.provider_payment_id
     payment.method = (verified.method or "")[:32]
     payment.updated_at = now
-    if order.status == s.AWAITING_PAYMENT and order.payment_status != s.PAID:
+    # The order says "failed" only when this was its newest attempt: a late
+    # failure for an older one must not tell a customer paying on a newer one
+    # that their payment failed.
+    newer = db.scalar(
+        select(Payment.id).where(
+            Payment.order_id == order.id, Payment.id > payment.id, Payment.status == CREATED
+        ).limit(1)
+    )
+    if order.status == s.AWAITING_PAYMENT and order.payment_status != s.PAID and newer is None:
         order.payment_status = s.FAILED
         order.updated_at = now
         s.record(db, order, actor=s.PAYMENT, note="Payment failed. You can try again.", now=now)

@@ -267,6 +267,11 @@ export function orderHeadline(order) {
  * What the order page says when PayU sends the customer back to it. Read from
  * the order as the server has it, never from anything in the address.
  */
+/** Still awaiting a payment that hasn't failed: the one PayU may yet report. */
+export function waitingForPayment(order) {
+  return order.status === 'awaiting_payment' && order.payment_status !== 'failed'
+}
+
 export function returnNotice(order) {
   if (order.payment_status === 'paid') {
     return order.status === 'cancelled'

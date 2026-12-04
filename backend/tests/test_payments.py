@@ -21,9 +21,10 @@ from urllib.parse import urlencode
 import httpx
 import pytest
 from sqlalchemy import func, select, update
+from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.models.order import Order, OrderEvent, Payment, PaymentEvent
+from app.models.order import Order, OrderEvent, Payment, PaymentEvent, PaymentRecord
 from app.services.orders import payments as order_payments
 from app.services.providers.payments import (
     PAYU_LIVE_URL,
@@ -1001,3 +1002,63 @@ def test_an_order_payu_never_heard_of_is_cancelled_on_time(shop, customer, payu,
 
     make_stale(db_session, 31)
     assert read(shop, headers, order)["status"] == "cancelled"
+
+
+def test_a_late_failure_for_an_older_attempt_does_not_say_failed(shop, customer, payu, db_session):
+    asha, headers = customer()
+    order = placed(shop, asha, headers)
+    first = start(shop, headers, order)
+    second = start(shop, headers, order)
+
+    # PayU's webhook for the first attempt's failure lands while they pay on the second.
+    body = urlencode(reply_to(first, status="failure", error="E308", mihpayid="mih-old"))
+    assert shop.client.post(WEBHOOK, content=body, headers=FORM).status_code == 200
+
+    assert read(shop, headers, order)["payment_status"] == "pending"
+    come_back(shop, reply_to(second, mihpayid="mih-new"))
+    assert read(shop, headers, order)["payment_status"] == "paid"
+
+
+def test_a_return_and_webhook_at_once_count_one_payment(shop, customer, payu, db_session, outbox):
+    """
+    The one that waited for the lock read the attempt before the other saved it.
+    It must read it again under the lock, not take one payment for two.
+    """
+    asha, headers = customer()
+    order = placed(shop, asha, headers)
+    started = start(shop, headers, order)
+    verified = order_payments.get_payment_provider().verify_return(reply_to(started))
+    # The return's own session, which read the attempt before the webhook saved it.
+    other = Session(bind=db_session.get_bind())
+    stale = other.scalar(select(Payment).where(Payment.provider_order_id == started["payment_id"]))
+    assert stale.status == "created"
+
+    body = urlencode(reply_to(started))
+    assert shop.client.post(WEBHOOK, content=body, headers=FORM).status_code == 200
+
+    order_payments.apply(other, verified, "return")
+    other.commit()
+    other.close()
+
+    db_session.expire_all()
+    assert db_session.scalar(select(func.count()).select_from(PaymentRecord)) == 1
+    notes = [event.note for event in db_session.scalars(select(OrderEvent))]
+    assert order_payments.REFUND_SECOND_PAYMENT not in notes
+    assert read(shop, headers, order)["payment_status"] == "paid"
+    assert len(outbox.emails) == 1
+
+
+def test_a_return_that_breaks_still_sends_the_customer_to_their_order(shop, customer, payu, monkeypatch):
+    asha, headers = customer()
+    order = placed(shop, asha, headers)
+    started = start(shop, headers, order)
+
+    def broken(db, fields):
+        raise RuntimeError("database went away")
+
+    monkeypatch.setattr(order_payments, "confirm_return", broken)
+    response = shop.client.post(
+        RETURN, content=urlencode(reply_to(started)), headers=FORM, follow_redirects=False
+    )
+    assert response.status_code == 303
+    assert response.headers["location"].endswith(f"/orders/{order['public_id']}?from=payment")

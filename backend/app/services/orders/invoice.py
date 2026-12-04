@@ -41,7 +41,7 @@ INVOICE_NOT_READY = "invoice_not_ready"
 # The shop's contact until one is saved on the dashboard's Settings page. Kept
 # in step with frontend/src/data/contact.js, where the site's own copy lives.
 DEFAULT_PHONE = "+91 86087 05789"
-DEFAULT_EMAIL = "stomatalworldd@gmail.com"
+DEFAULT_EMAIL = "contact@stomatalworld.app"
 
 # The shop's colours (email_page.py): dark green for the name and headings, a
 # leaf green for accents, a pale tint behind the table's heading. Body text is

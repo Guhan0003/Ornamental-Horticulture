@@ -17,7 +17,12 @@ import {
   progressSteps,
   returnNotice,
   statusWords,
+  waitingForPayment,
 } from './model.js'
+
+// After PayU: a look every 5 seconds, for 3 minutes at most.
+const WATCH_EVERY_MS = 5000
+const WATCH_LOOKS = 36
 
 /**
  * /orders/:id — one order: its number and when it was placed (in India), where it
@@ -42,11 +47,33 @@ export default function OrderPage() {
   // Back from PayU's page (?from=payment): say how it went, from the order as the
   // server has it now, then drop the marker so a reload doesn't say it again.
   const backFromPayment = search.get('from') === 'payment'
+  const [watching, setWatching] = useState(false)
   useEffect(() => {
     if (!backFromPayment || !order.data) return
     setNotice(returnNotice(order.data))
+    setWatching(waitingForPayment(order.data))
     setSearch({}, { replace: true })
   }, [backFromPayment, order.data, setSearch])
+
+  // Back from PayU with no word yet (a UPI payment still going through, say):
+  // look again every few seconds for a while, so the customer sees it land
+  // instead of paying a second time. The server asks PayU on each look.
+  const reload = order.reload
+  useEffect(() => {
+    if (!watching) return
+    let looks = 0
+    const timer = setInterval(() => {
+      looks += 1
+      if (looks > WATCH_LOOKS) setWatching(false)
+      else reload({ quiet: true })
+    }, WATCH_EVERY_MS)
+    return () => clearInterval(timer)
+  }, [watching, reload])
+  useEffect(() => {
+    if (!watching || !order.data || waitingForPayment(order.data)) return
+    setWatching(false)
+    setNotice(returnNotice(order.data))
+  }, [watching, order.data])
 
   const back = { to: '/orders', label: 'Your orders' }
 
@@ -92,7 +119,12 @@ export default function OrderPage() {
       {(o.can_pay || o.can_cancel || o.can_invoice) && (
         <div className="acct-actions">
           {o.can_invoice && <InvoiceButton order={o} />}
-          {o.can_pay && (
+          {o.can_pay && watching && (
+            <p className="acct-hint ord-checking" role="status">
+              Checking with PayU…
+            </p>
+          )}
+          {o.can_pay && !watching && (
             <Link className="acct-button acct-button--primary" to={`/orders/${o.public_id}/pay`}>
               Pay now
             </Link>

@@ -13,6 +13,8 @@ import {
   formatCountdown,
   formatIST,
   helpMessage,
+  returnNotice,
+  waitingForPayment,
   itemsLine,
   orderPaymentWords,
   parseServerTime,
@@ -265,4 +267,12 @@ test('the line under the heading follows where the order is', () => {
   assert.equal(orderHeadline({ status: 'shipped', payment_status: 'paid' }), 'Your plants are on their way to you.')
   assert.equal(orderHeadline({ status: 'delivered', payment_status: 'paid' }), 'Delivered. Enjoy your plants!')
   assert.equal(orderHeadline({ status: 'cancelled', payment_status: 'refunded' }), 'This order was cancelled.')
+})
+
+test('after PayU, the page keeps looking only while a payment may still land', () => {
+  assert.equal(waitingForPayment({ status: 'awaiting_payment', payment_status: 'pending' }), true)
+  assert.equal(waitingForPayment({ status: 'awaiting_payment', payment_status: 'failed' }), false)
+  assert.equal(waitingForPayment({ status: 'placed', payment_status: 'paid' }), false)
+  assert.equal(waitingForPayment({ status: 'cancelled', payment_status: 'pending' }), false)
+  assert.match(returnNotice({ status: 'placed', payment_status: 'paid', number: 'SW-1' }), /Payment received/)
 })
