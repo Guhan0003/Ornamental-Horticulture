@@ -55,6 +55,18 @@ function clip(text, max) {
   return `${trimmed.replace(/[\s,;:.\-–—]+$/, '')}…`
 }
 
+/**
+ * The address of one of the shop's own pages — a plant or a policy — always with
+ * the closing slash: https://www.stomatalworld.app/peace-lily/
+ *
+ * The build writes each of those pages as a folder (peace-lily/index.html), and
+ * Amplify answers the address without the slash with a 301 to the one with it.
+ * Google will not index an address that redirects, so the canonical tag, og:url,
+ * the sitemap and every link written here must name the slash form, the one that
+ * answers 200. The app's own links use the same form (frontend/src/lib/paths.js).
+ */
+const pageUrl = (siteUrl, slug) => `${siteUrl}/${slug}/`
+
 /** The API hands back full links in production, and paths when run locally. */
 const absoluteUrl = (url, apiUrl) => (/^https?:\/\//.test(url || '') ? url : `${apiUrl}${url || ''}`)
 
@@ -73,7 +85,7 @@ function plantMeta(plant, { siteUrl = DEFAULT_SITE_URL, apiUrl = DEFAULT_API_URL
     title: `${plant.common_name} — ${SITE_NAME}`,
     ogTitle,
     description: clip(plant.snap, 180),
-    url: `${siteUrl}/${plant.slug}`,
+    url: pageUrl(siteUrl, plant.slug),
     image: absoluteUrl(plant.image && plant.image.url, apiUrl),
     imageAlt: (plant.image && plant.image.alt) || plant.common_name,
     priceMinor: plant.price_minor,
@@ -82,6 +94,46 @@ function plantMeta(plant, { siteUrl = DEFAULT_SITE_URL, apiUrl = DEFAULT_API_URL
     scientificName: plant.scientific_name || '',
   }
 }
+
+/**
+ * What every offer says about delivery and returns, for Google's merchant listings.
+ *
+ * Delivery: free, anywhere in India. Dispatched within 2 working days of an order
+ * being confirmed, then 1 to 5 working days on the road — the shortest near window
+ * and the longest far one in frontend/src/lib/delivery.js, which the Shipping Policy
+ * page and the pincode check use. share.test.js checks the two agree.
+ *
+ * Returns: a healthy plant cannot be sent back, so Google is told "no returns". A
+ * plant that arrives damaged is replaced, which the Return Policy page explains;
+ * that is a replacement, not a return a shopper can choose.
+ */
+const SHIPPING = Object.freeze({ country: 'IN', handling: [0, 2], transit: [1, 5] })
+
+const days = ([minValue, maxValue]) => ({
+  '@type': 'QuantitativeValue',
+  minValue,
+  maxValue,
+  unitCode: 'DAY',
+})
+
+function shippingDetails(currency) {
+  return {
+    '@type': 'OfferShippingDetails',
+    shippingRate: { '@type': 'MonetaryAmount', value: 0, currency },
+    shippingDestination: { '@type': 'DefinedRegion', addressCountry: SHIPPING.country },
+    deliveryTime: {
+      '@type': 'ShippingDeliveryTime',
+      handlingTime: days(SHIPPING.handling),
+      transitTime: days(SHIPPING.transit),
+    },
+  }
+}
+
+const RETURN_POLICY = Object.freeze({
+  '@type': 'MerchantReturnPolicy',
+  applicableCountry: 'IN',
+  returnPolicyCategory: 'https://schema.org/MerchantReturnNotPermitted',
+})
 
 /** A schema.org Product, so a search result can show the price and stock. */
 function productJsonLd(meta, snap) {
@@ -92,6 +144,9 @@ function productJsonLd(meta, snap) {
     sku: meta.slug,
     url: meta.url,
     description: clip(snap, 300),
+    // Live plants carry no barcode (GTIN). The shop grows and sells them under its
+    // own name, so the brand is the identifier Google gets.
+    brand: { '@type': 'Brand', name: SITE_NAME },
   }
   if (meta.image) product.image = [meta.image]
 
@@ -106,6 +161,8 @@ function productJsonLd(meta, snap) {
         meta.availability === 'sold_out'
           ? 'https://schema.org/OutOfStock'
           : 'https://schema.org/InStock',
+      shippingDetails: shippingDetails(meta.currency),
+      hasMerchantReturnPolicy: { ...RETURN_POLICY },
     }
   }
   return product
@@ -199,7 +256,7 @@ function plantListItem(plant, siteUrl) {
   const latin = plant.scientific_name ? ` <i>${e(plant.scientific_name)}</i>` : ''
 
   return (
-    `<li><a href="${e(siteUrl)}/${e(plant.slug)}">${e(plant.common_name)}</a>` +
+    `<li><a href="${e(pageUrl(siteUrl, plant.slug))}">${e(plant.common_name)}</a>` +
     `${latin} — ${e(detail)}${note}</li>`
   )
 }
@@ -269,7 +326,7 @@ function plantBodyHtml(plant, siteUrl = DEFAULT_SITE_URL) {
   const related = plant.related || []
   if (related.length) {
     const links = related
-      .map((other) => `<li><a href="${e(siteUrl)}/${e(other.slug)}">${e(other.common_name)}</a></li>`)
+      .map((other) => `<li><a href="${e(pageUrl(siteUrl, other.slug))}">${e(other.common_name)}</a></li>`)
       .join('\n      ')
     parts.push('<h2>You may also like</h2>', `<ul>\n      ${links}\n      </ul>`)
   }
@@ -405,7 +462,7 @@ function pageMeta(page, slug, { siteUrl = DEFAULT_SITE_URL } = {}) {
     title: `${page.title} — ${SITE_NAME}`,
     ogTitle: page.title,
     description: clip(page.lede, 180),
-    url: `${siteUrl}/${slug}`,
+    url: pageUrl(siteUrl, slug),
   }
 }
 
@@ -495,8 +552,8 @@ function sitemapXml(plants, siteUrl = DEFAULT_SITE_URL) {
   const newest = plants.map((p) => (p.updated_at || '').slice(0, 10)).sort().pop()
   const urls = [
     entry(`${siteUrl}/`, newest),
-    ...plants.map((p) => entry(`${siteUrl}/${p.slug}`, (p.updated_at || '').slice(0, 10))),
-    ...INFO_PAGE_SLUGS.map((slug) => entry(`${siteUrl}/${slug}`)),
+    ...plants.map((p) => entry(pageUrl(siteUrl, p.slug), (p.updated_at || '').slice(0, 10))),
+    ...INFO_PAGE_SLUGS.map((slug) => entry(pageUrl(siteUrl, slug))),
   ]
 
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`
@@ -510,6 +567,7 @@ module.exports = {
   // uses (frontend/src/lib/orderLink.test.js).
   MAX_ORDER_PLANTS,
   MAX_ORDER_QTY,
+  SHIPPING,
   SITE_NAME,
   absoluteUrl,
   clip,
@@ -521,6 +579,7 @@ module.exports = {
   injectPageMeta,
   orderMeta,
   pageBodyHtml,
+  pageUrl,
   pageMeta,
   parseOrder,
   plantBodyHtml,

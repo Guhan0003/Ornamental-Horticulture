@@ -5,6 +5,7 @@ import * as api from '../lib/api.js'
 import { availabilityLabel, formatPrice, isSoldOut } from '../lib/commerce.js'
 import { snapshot } from '../cart/lines.js'
 import { parseOrder, totals } from '../lib/list.js'
+import { pagePath } from '../lib/paths.js'
 import '../styles/order.css'
 
 /**
@@ -143,7 +144,7 @@ function Tile({ plant, qty, first }) {
   const price = formatPrice(plant.price_minor, plant.currency)
 
   return (
-    <Link to={`/${plant.slug}`} className={`order-tile${sold ? ' is-sold' : ''}`}>
+    <Link to={pagePath(plant.slug)} className={`order-tile${sold ? ' is-sold' : ''}`}>
       <span
         className="order-tile__photo"
         style={{

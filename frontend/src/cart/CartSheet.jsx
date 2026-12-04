@@ -47,7 +47,8 @@ export default function CartSheet() {
 
   if (location.pathname.startsWith('/admin')) return null
 
-  const onSaved = location.pathname === '/saved'
+  // Amplify adds a closing slash to /saved (the build writes it as a folder).
+  const onSaved = /^\/saved\/?$/.test(location.pathname)
 
   return (
     <>

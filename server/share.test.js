@@ -16,6 +16,7 @@ const {
   productJsonLd,
   requestOrigin,
   sitemapXml,
+  SHIPPING,
 } = require('./share.js')
 
 const SITE = 'https://shop.example'
@@ -115,7 +116,7 @@ test('injecting leaves exactly one title, description, canonical and image', () 
 
   assert.match(page, /og:title" content="Philodendron Birkin — ₹449"/)
   assert.match(page, /og:image" content="https:\/\/img\.example\/birkin\.webp"/)
-  assert.match(page, /href="https:\/\/shop\.example\/philodendron-birkin"/)
+  assert.match(page, /href="https:\/\/shop\.example\/philodendron-birkin\/"/)
   assert.match(page, /product:price:amount" content="449\.00"/)
 
   // The rest of the page is untouched, so the app still loads from it.
@@ -156,6 +157,54 @@ test('the structured data carries price and stock, and drops them when there is 
   assert.equal(productJsonLd(meta({ ...birkin, price_minor: null }), birkin.snap).offers, undefined)
 })
 
+// Search Console, December 2026: "No global identifier provided", "Missing field
+// shippingDetails" and "Missing field hasMerchantReturnPolicy" on every plant.
+test('a plant names its brand, free delivery across India, and no returns', () => {
+  const product = productJsonLd(meta(), birkin.snap)
+  assert.deepEqual(product.brand, { '@type': 'Brand', name: 'StomatalWorld' })
+
+  const { shippingDetails, hasMerchantReturnPolicy } = product.offers
+  assert.equal(shippingDetails['@type'], 'OfferShippingDetails')
+  assert.deepEqual(shippingDetails.shippingRate, { '@type': 'MonetaryAmount', value: 0, currency: 'INR' })
+  assert.deepEqual(shippingDetails.shippingDestination, { '@type': 'DefinedRegion', addressCountry: 'IN' })
+  const { handlingTime, transitTime } = shippingDetails.deliveryTime
+  assert.deepEqual([handlingTime.minValue, handlingTime.maxValue, handlingTime.unitCode], [0, 2, 'DAY'])
+  assert.deepEqual([transitTime.minValue, transitTime.maxValue, transitTime.unitCode], [1, 5, 'DAY'])
+
+  assert.deepEqual(hasMerchantReturnPolicy, {
+    '@type': 'MerchantReturnPolicy',
+    applicableCountry: 'IN',
+    returnPolicyCategory: 'https://schema.org/MerchantReturnNotPermitted',
+  })
+
+  // A sold-out plant still has an offer, and still says the same.
+  const soldOut = productJsonLd(meta({ ...birkin, availability: 'sold_out' }), birkin.snap)
+  assert.ok(soldOut.offers.shippingDetails && soldOut.offers.hasMerchantReturnPolicy)
+  // "Ask us" has no offer, but the brand is still there.
+  assert.equal(productJsonLd(meta({ ...birkin, availability: 'ask' }), birkin.snap).brand.name, 'StomatalWorld')
+})
+
+test('the delivery days Google is told are the ones the Shipping Policy page states', async () => {
+  const { NEAR, FAR } = await import('../frontend/src/lib/delivery.js')
+  assert.deepEqual(SHIPPING.transit, [Math.min(NEAR.min, FAR.min), Math.max(NEAR.max, FAR.max)])
+  const { INFO_PAGES } = await import('../frontend/src/data/pages.js')
+  const shipping = JSON.stringify(INFO_PAGES.shipping)
+  assert.match(shipping, new RegExp(`dispatch within ${SHIPPING.handling[1]} working days`))
+})
+
+// Google compares the markup with the page. "Free delivery" in the data and "quoted
+// with your order" on the Shipping Policy would read as a misleading offer.
+test('the pages say delivery is free, as the structured data does', async () => {
+  const { INFO_PAGES } = await import('../frontend/src/data/pages.js')
+  assert.ok(productJsonLd(meta(), birkin.snap).offers.shippingDetails.shippingRate.value === 0)
+  assert.match(JSON.stringify(INFO_PAGES.shipping), /Delivery is free, anywhere in India/)
+
+  const all = JSON.stringify(INFO_PAGES)
+  for (const stale of [/delivery charge/i, /delivery is quoted/i, /costs? delivered to you/i]) {
+    assert.doesNotMatch(all, stale)
+  }
+})
+
 test('a plant with no price gets no price tags', () => {
   const page = injectMeta(BASE, meta({ ...birkin, price_minor: null }), birkin.snap)
   assert.ok(!page.includes('product:price'))
@@ -169,8 +218,8 @@ test('the sitemap lists the home page and every plant with its last change', () 
 
   assert.match(xml, /^<\?xml version="1.0" encoding="UTF-8"\?>/)
   assert.match(xml, /<loc>https:\/\/shop\.example\/<\/loc><lastmod>2026-11-12<\/lastmod>/)
-  assert.match(xml, /<loc>https:\/\/shop\.example\/philodendron-birkin<\/loc><lastmod>2026-11-10<\/lastmod>/)
-  assert.match(xml, /<loc>https:\/\/shop\.example\/peace-lily<\/loc><lastmod>2026-11-12<\/lastmod>/)
+  assert.match(xml, /<loc>https:\/\/shop\.example\/philodendron-birkin\/<\/loc><lastmod>2026-11-10<\/lastmod>/)
+  assert.match(xml, /<loc>https:\/\/shop\.example\/peace-lily\/<\/loc><lastmod>2026-11-12<\/lastmod>/)
   assert.equal((xml.match(/<url>/g) || []).length, 2 + 1 + INFO_PAGE_SLUGS.length)
 })
 
@@ -178,8 +227,27 @@ test('the sitemap lists the shop’s own pages too, and dates none of them', () 
   const xml = sitemapXml([birkin], SITE)
 
   for (const slug of INFO_PAGE_SLUGS) {
-    assert.ok(xml.includes(`<url><loc>https://shop.example/${slug}</loc></url>`), slug)
+    assert.ok(xml.includes(`<url><loc>https://shop.example/${slug}/</loc></url>`), slug)
   }
+})
+
+// Amplify answers /peace-lily with a 301 to /peace-lily/ (the build writes a folder),
+// and Google will not index an address that redirects. Search Console flagged the
+// shop for exactly this in December 2026: every address we hand Google must be the
+// one that answers 200.
+test('every address in the sitemap, the canonical tags and the links ends with a slash', () => {
+  const xml = sitemapXml([birkin], SITE)
+  const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1])
+  assert.ok(locs.length > 1)
+  for (const loc of locs) assert.ok(loc.endsWith('/'), loc)
+
+  const plantPage = injectMeta(BASE, meta(), birkin.snap)
+  assert.ok(plantPage.includes(`<link rel="canonical" href="${SITE}/philodendron-birkin/" />`))
+  assert.ok(plantPage.includes(`<meta property="og:url" content="${SITE}/philodendron-birkin/" />`))
+  assert.ok(plantPage.includes(`"url":"${SITE}/philodendron-birkin/"`))
+
+  const links = [...shopBodyHtml([birkin], SITE).matchAll(/href="([^"]+)"/g)].map((m) => m[1])
+  for (const href of links) assert.ok(href.endsWith('/'), href)
 })
 
 test('an empty shop still gives a valid sitemap with the home page and the rest', () => {
@@ -344,7 +412,7 @@ test('the body a crawler gets is the page’s own words, not an empty div', () =
 test('a plant links on to the ones it suggests, so a crawler can walk the shop', () => {
   const body = plantBodyHtml(fullBirkin, SITE)
 
-  assert.ok(body.includes(`<a href="${SITE}/neon-pothos">Neon Pothos</a>`))
+  assert.ok(body.includes(`<a href="${SITE}/neon-pothos/">Neon Pothos</a>`))
   assert.ok(body.includes(`<a href="${SITE}/">All plants at StomatalWorld</a>`))
 })
 
@@ -352,7 +420,7 @@ test('the home page lists every plant, priced, sold out or on request', () => {
   const body = shopBodyHtml(shopList, SITE)
 
   for (const plant of shopList) {
-    assert.ok(body.includes(`href="${SITE}/${plant.slug}"`), `${plant.slug} is not linked`)
+    assert.ok(body.includes(`href="${SITE}/${plant.slug}/"`), `${plant.slug} is not linked`)
     assert.ok(body.includes(plant.common_name), `${plant.common_name} is missing`)
   }
   assert.ok(body.includes('₹449'))
@@ -420,7 +488,7 @@ test('a page’s tags replace the generic ones and leave it free to be indexed',
   assert.equal((page.match(/<title>/g) || []).length, 1)
   assert.ok(page.includes('<title>Return Policy — StomatalWorld</title>'))
   assert.equal((page.match(/<meta name="description"/g) || []).length, 1)
-  assert.ok(page.includes(`<link rel="canonical" href="${SITE}/returns" />`))
+  assert.ok(page.includes(`<link rel="canonical" href="${SITE}/returns/" />`))
   assert.ok(page.includes('<meta property="og:title" content="Return Policy" />'))
   // Unlike an order, a policy is a page a search should be able to find.
   assert.ok(!page.includes('noindex'))
@@ -488,10 +556,10 @@ test('the pages named here are the pages the shop actually has', async () => {
   // points there.
   assert.deepEqual(Object.keys(INFO_PAGES).sort(), [...INFO_PAGE_SLUGS].sort())
   assert.deepEqual(
-    FOOTER_LINKS.map((link) => link.to.slice(1)).sort(),
+    FOOTER_LINKS.map((link) => link.to.slice(1, -1)).sort(),
     INFO_PAGE_SLUGS.filter((slug) => slug !== 'support').sort(),
   )
-  assert.ok(PROMISES.some((promise) => promise.to === '/support'))
+  assert.ok(PROMISES.some((promise) => promise.to === '/support/'))
 
   // And every one of them has to be refused as a plant's address, or the plant
   // with that slug would be unreachable behind its page.

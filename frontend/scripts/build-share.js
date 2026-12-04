@@ -10,6 +10,8 @@
  *   dist/<slug>/index.html          one plant, with its name, price and photo
  *   dist/<page>/index.html          About, support and the policies
  *   dist/sitemap.xml                the same addresses, for Google
+ *   dist/<old-slug>/index.html      a plant that left, sending on to its
+ *                                   replacement (RETIRED_SLUGS)
  *   dist/login/index.html           the app's own pages (APP_ROUTES), the plain
  *   dist/account/index.html         shell marked noindex, so they answer 200
  *   dist/saved/index.html           (login, account, saved, admin, order)
@@ -68,6 +70,53 @@ async function writePage(dir, html) {
 export const APP_ROUTES = Object.freeze(['login', 'account', 'saved', 'admin', 'admin/login', 'order'])
 
 const NOINDEX = '<meta name="robots" content="noindex" />'
+
+/**
+ * Plants that left the shop, and the plant each old address now sends people to.
+ *
+ * Google had indexed these pages, and a QR label or a shared link may still point
+ * at them. Amplify can only serve files, so each gets a page that moves the visitor
+ * on at once: a zero-second refresh, which Google reads as a permanent redirect,
+ * and a canonical naming the new page. Nothing is written when a plant with the old
+ * slug is back in the shop, or when the plant it points to has gone too.
+ *
+ *   snake-plant-sansevieria   the one general "Snake Plant (Sansevieria)" listing,
+ *                             replaced in November 2026 by seven named varieties;
+ *                             Laurentii is the same species
+ */
+export const RETIRED_SLUGS = Object.freeze({
+  'snake-plant-sansevieria': 'sansevieria-laurentii',
+})
+
+/** The page an old address serves: straight on to the new one. */
+export function movedPage(to) {
+  const href = to.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
+  return `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>This plant has moved</title>
+    <link rel="canonical" href="${href}" />
+    <meta http-equiv="refresh" content="0; url=${href}" />
+  </head>
+  <body>
+    <p>This plant has moved: <a href="${href}">${href}</a></p>
+  </body>
+</html>
+`
+}
+
+/** Write the RETIRED_SLUGS pages. Returns the old slugs written. */
+export async function writeRetired(distDir, plants, siteUrl = SITE_URL) {
+  const live = new Set(plants.map((plant) => plant.slug))
+  const written = []
+  for (const [from, to] of Object.entries(RETIRED_SLUGS)) {
+    if (live.has(from) || !live.has(to)) continue
+    await writePage(join(distDir, from), movedPage(`${siteUrl}/${to}/`))
+    written.push(from)
+  }
+  return written
+}
 
 /** The shell with a noindex tag: none of these pages belong in a search result. */
 export function noindexShell(shell) {
@@ -136,6 +185,7 @@ export async function bakeShare(distDir = DIST, siteUrl = SITE_URL) {
 
   await writeFile(join(distDir, 'index.html'), injectBody(shell, shopBodyHtml(plants, siteUrl)), 'utf8')
   await writeFile(join(distDir, 'sitemap.xml'), sitemapXml(plants, siteUrl), 'utf8')
+  await writeRetired(distDir, plants, siteUrl)
   return details.length
 }
 

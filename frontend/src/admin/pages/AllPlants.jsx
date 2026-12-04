@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import * as api from '../../lib/api.js'
 import { formatPrice, isSoldOut } from '../../lib/commerce.js'
+import { pagePath } from '../../lib/paths.js'
 
 const matches = (plant, query) =>
   [plant.common_name, plant.scientific_name, plant.slug].some((value) =>
@@ -136,7 +137,7 @@ export default function AllPlants() {
                       Edit
                     </Link>
                     <a
-                      href={`/${plant.slug}`}
+                      href={pagePath(plant.slug)}
                       target="_blank"
                       rel="noreferrer"
                       className="btn btn--ghost btn--small"

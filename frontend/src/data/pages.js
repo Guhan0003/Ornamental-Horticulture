@@ -26,7 +26,7 @@ function sentenceList(items) {
 const nearStates = sentenceList(NEAR_STATES.map((state) => state.name))
 
 /** The day the wording below was last changed. Shown at the top of every page. */
-export const UPDATED = '29 November 2026'
+export const UPDATED = '4 December 2026'
 
 /** Written out on the Lifetime Support page. */
 export const SUPPORT_HOURS = '24/7'
@@ -47,31 +47,31 @@ export const PROMISES = [
     icon: 'sparkle',
     title: 'Lifetime plant care support',
     note: 'Ask us anything about your plant, for as long as you have it.',
-    to: '/support',
+    to: '/support/',
   },
   {
     key: 'packing',
     icon: 'pot',
     title: 'Packed to travel',
     note: 'Soil held in place, pot secured, box marked the right way up.',
-    to: '/shipping',
+    to: '/shipping/',
   },
   {
     key: 'replace',
     icon: 'truck',
     title: 'Damaged on arrival? Replaced',
     note: 'Tell us within 48 hours with photos and we put it right.',
-    to: '/returns',
+    to: '/returns/',
   },
 ]
 
 /** The Useful Links column, in the order it is read. */
 export const FOOTER_LINKS = [
-  { to: '/about', label: 'About Us' },
-  { to: '/privacy', label: 'Privacy Policy' },
-  { to: '/returns', label: 'Return Policy' },
-  { to: '/shipping', label: 'Shipping Policy' },
-  { to: '/terms', label: 'Terms & Conditions' },
+  { to: '/about/', label: 'About Us' },
+  { to: '/privacy/', label: 'Privacy Policy' },
+  { to: '/returns/', label: 'Return Policy' },
+  { to: '/shipping/', label: 'Shipping Policy' },
+  { to: '/terms/', label: 'Terms & Conditions' },
 ]
 
 /**
@@ -95,7 +95,7 @@ export const INFO_PAGES = {
         heading: 'How ordering works',
         paragraphs: [
           'There is no basket and no card form on this site. When you find a plant you want, the order button opens WhatsApp with a message already written — the plant, the price and your pincode. You send it, and a person reads it.',
-          'We answer with what it costs delivered to you, how it will be packed and when it will reach you. Nothing is charged until you have agreed to all three.',
+          'We answer with the total, how it will be packed and when it will reach you. Delivery is free anywhere in India, so the total is the price of the plants. Nothing is charged until you have agreed to all three.',
         ],
       },
       {
@@ -222,7 +222,7 @@ export const INFO_PAGES = {
       {
         heading: 'What it costs',
         paragraphs: [
-          'Delivery is quoted with your order, before anything is charged, because it depends on the size of the plant and how far it is going. You will always see the full amount — plant and delivery — before you agree to it.',
+          'Delivery is free, anywhere in India that our courier reaches, whatever the size of the plant. The price on a plant’s page is the whole price: nothing is added for delivery, and you will see the full amount before you agree to it.',
         ],
       },
       {
@@ -244,7 +244,7 @@ export const INFO_PAGES = {
       {
         heading: 'Wrong or incomplete addresses',
         paragraphs: [
-          'If the courier cannot find the address, we will message you to fix it. If a parcel comes back to us because the address was wrong or nobody accepted it, sending it out again carries the cost of sending it again.',
+          'If the courier cannot find the address, we will message you to fix it. Delivery is free the first time; if a parcel comes back to us because the address was wrong or nobody accepted it, sending it out again carries the cost of sending it again.',
         ],
       },
     ],
@@ -360,7 +360,7 @@ export const INFO_PAGES = {
       {
         heading: 'What this site is',
         paragraphs: [
-          'This site shows what we have and what it costs. Nothing is bought here. An order exists once you have messaged us and we have confirmed it, with the price, the delivery charge and the window in writing.',
+          'This site shows what we have and what it costs. Nothing is bought here. An order exists once you have messaged us and we have confirmed it, with the price and the delivery window in writing. Delivery within India is free.',
           'Until we confirm, a plant is not reserved. We sell one of some things, and if it goes before we answer we will say so and offer you something else or your money back.',
         ],
       },

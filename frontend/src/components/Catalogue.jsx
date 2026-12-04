@@ -9,6 +9,7 @@ import {
   sortPlants,
 } from '../lib/commerce.js'
 import { groupPlants } from '../lib/groups.js'
+import { pagePath } from '../lib/paths.js'
 import { CardAdd } from '../cart/CartButtons.jsx'
 import SaveButton from '../cart/SaveButton.jsx'
 import Leaf from './Leaf.jsx'
@@ -307,7 +308,7 @@ export function PlantCard({ plant, onOpen = () => {} }) {
     <div className="shop-card-wrap">
       <Link
         className={`shop-card${sold ? ' shop-card--sold' : ''}`}
-        to={`/${plant.slug}`}
+        to={pagePath(plant.slug)}
         viewTransition
         onClick={(event) => {
           onOpen()

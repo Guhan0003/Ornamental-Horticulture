@@ -19,6 +19,7 @@ import {
 } from '../lib/commerce.js'
 import { savedPincode } from '../lib/delivery.js'
 import { LIGHT_SCALE } from '../lib/plantFormat.js'
+import { pagePath } from '../lib/paths.js'
 import '../styles/plant.css'
 
 const FALLBACK_BACKDROP = '#dfe2dc'
@@ -67,7 +68,7 @@ export default function PlantView({ plant }) {
       <Gallery
         photos={photos}
         name={plant.common_name}
-        realPhoto={realPhotoAction(plant, `${window.location.origin}/${plant.slug}`)}
+        realPhoto={realPhotoAction(plant, `${window.location.origin}${pagePath(plant.slug)}`)}
       />
 
       <main className="pl-sheet">
@@ -176,7 +177,7 @@ export default function PlantView({ plant }) {
 
 /** The link to the shop's WhatsApp, already naming the plant, its price and where it is going. */
 function OrderLink({ plant, className, pincode }) {
-  const action = buyAction(plant, `${window.location.origin}/${plant.slug}`, pincode)
+  const action = buyAction(plant, `${window.location.origin}${pagePath(plant.slug)}`, pincode)
   if (!action) return null
 
   return (
@@ -344,7 +345,7 @@ function AlsoLike({ plants }) {
       <ul className="pl-also" data-reveal>
         {plants.map((plant) => (
           <li key={plant.slug}>
-            <Link className="pl-also__card" to={`/${plant.slug}`} viewTransition onClick={handOver}>
+            <Link className="pl-also__card" to={pagePath(plant.slug)} viewTransition onClick={handOver}>
               <span
                 className="pl-also__frame"
                 style={{
