@@ -19,6 +19,7 @@ from tests.test_orders import (  # noqa: F401  (fixtures, used by name)
     PREVIEW,
     add,
     detail,
+    pay_on_confirmation,  # checkout on, whatever the developer's .env says
     shop,
 )
 
