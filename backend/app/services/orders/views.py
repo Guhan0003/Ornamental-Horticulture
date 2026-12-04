@@ -95,6 +95,15 @@ STAGES = {
     s.DELIVERED: STAGE_DELIVERED,
     s.CANCELLED: STAGE_CANCELLED,
 }
+# What the customer sees of the shop's steps. Noted and At nursery are the shop's
+# own business: to the customer the order is simply "Ordered" until it leaves
+# the nursery, which shows as Shipped and Out for delivery at once (the nursery
+# delivers to the door itself), then Delivered.
+CUSTOMER_STATUS = {s.CONFIRMED: s.PLACED, s.PACKED: s.PLACED}
+CUSTOMER_HIDDEN_STAMPS = ("confirmed_at", "packed_at")
+# How far along each status the customer can see is, to spot a step undone.
+CUSTOMER_RANK = {s.AWAITING_PAYMENT: 0, s.PLACED: 1, s.SHIPPED: 2, s.DELIVERED: 3}
+
 # The status each stage's one button sends: one step at a time, never a jump.
 # The status route checks it again.
 SHOP_NEXT = {
@@ -148,6 +157,17 @@ def stage(order: Order) -> str:
     return STAGES[order.status]
 
 
+def shop_back(order: Order) -> str | None:
+    """
+    The status "back one step" moves the order to, to undo a press, or None:
+    nothing comes before Paid (the payment put it there), and an order awaiting
+    payment or cancelled has no step to undo.
+    """
+    if order.status == s.PLACED:
+        return None
+    return s.one_back(order.status)
+
+
 def shop_next(order: Order) -> str | None:
     """
     The status the Orders screen's one button moves the order to, or None: an
@@ -188,6 +208,7 @@ def _board(order: Order, refund_due: bool) -> dict:
     return {
         "stage": stage(order),
         "shop_next": shop_next(order),
+        "shop_back": shop_back(order),
         "refund_due": refund_due,
         "paid_at": order.paid_at,
     }
@@ -203,23 +224,61 @@ def _base(order: Order) -> dict:
     return data
 
 
+def customer_eyes(data: dict) -> dict:
+    """
+    An order as the customer may see it: the shop's own steps (Noted, At nursery)
+    read as plain "placed", and their times are left out.
+    """
+    if "status" in data:
+        data["status"] = CUSTOMER_STATUS.get(data["status"], data["status"])
+    for field in CUSTOMER_HIDDEN_STAMPS:
+        if field in data:
+            data[field] = None
+    return data
+
+
+def customer_events(events: list[OrderEvent]) -> list[dict]:
+    """
+    The customer's history: what changed that they can see. The shop's own steps
+    are folded into "placed" and so add no line; a step the shop undid takes its
+    line away with it, so the history always ends where the order now stands.
+    Notes the shop wrote for itself stay out (a cancel's reason is in cancel_reason).
+    """
+    shown: list[dict] = []
+    for event in events:
+        status = CUSTOMER_STATUS.get(event.to_status, event.to_status)
+        line = {
+            "status": status,
+            "payment_status": event.payment_status,
+            "note": "" if event.actor == s.ADMIN else event.note,
+            "at": event.created_at,
+        }
+        if shown:
+            last = shown[-1]
+            if (status, event.payment_status) == (last["status"], last["payment_status"]):
+                continue  # nothing the customer can see changed
+            if status in CUSTOMER_RANK and last["status"] in CUSTOMER_RANK:
+                if CUSTOMER_RANK[status] < CUSTOMER_RANK[last["status"]]:
+                    # A step undone: the lines it reached past go, and this adds none.
+                    while (
+                        shown
+                        and shown[-1]["status"] in CUSTOMER_RANK
+                        and CUSTOMER_RANK[shown[-1]["status"]] > CUSTOMER_RANK[status]
+                    ):
+                        shown.pop()
+                    continue
+        shown.append(line)
+    return shown
+
+
 def for_customer(db: Session, order: Order) -> dict:
     """
-    The order page. The timeline shows every change; notes the shop wrote for
-    itself stay out (a cancelled order's reason is in cancel_reason).
+    The order page, as the customer sees it (customer_eyes, customer_events).
     """
     return {
-        **_base(order),
+        **customer_eyes(_base(order)),
         "items": [item_view(item) for item in items_of(db, order)],
-        "events": [
-            {
-                "status": event.to_status,
-                "payment_status": event.payment_status,
-                "note": "" if event.actor == s.ADMIN else event.note,
-                "at": event.created_at,
-            }
-            for event in events_of(db, order)
-        ],
+        "events": customer_events(events_of(db, order)),
         "can_cancel": customer_can_cancel(order),
         "can_pay": can_pay(order),
     }

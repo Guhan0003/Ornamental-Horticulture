@@ -2,6 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import * as api from '../../lib/api.js'
 import { useAuth } from '../AuthContext.jsx'
 import {
+  STAGE_LABEL,
+  bulkPlan,
+  bulkResultText,
+  bulkText,
   confirmText,
   dayLabel,
   detectNew,
@@ -29,6 +33,7 @@ const MOVED_FIELDS = [
   'payment_status',
   'stage',
   'shop_next',
+  'shop_back',
   'refund_due',
   'paid_at',
   'can_pay',
@@ -39,12 +44,40 @@ const announceUnseen = (count) => window.dispatchEvent(new CustomEvent('orders:u
 
 const canNotify = () => typeof window !== 'undefined' && 'Notification' in window
 
-function Cards({ rows, onOpen, onAsk }) {
+/** `select` is null, or, while Select is on, { has, toggle, all }. */
+function Cards({ rows, onOpen, onAsk, select }) {
   return (
     <div className="ord-cards">
       {rows.map((order) => (
-        <OrderCard key={order.public_id} order={order} onOpen={onOpen} onAsk={onAsk} />
+        <OrderCard
+          key={order.public_id}
+          order={order}
+          onOpen={onOpen}
+          onAsk={onAsk}
+          selecting={Boolean(select)}
+          selected={select ? select.has(order.public_id) : false}
+          onToggle={select?.toggle}
+        />
       ))}
+    </div>
+  )
+}
+
+/** A list's heading and, while Select is on, a way to tick (or untick) the whole list. */
+function GroupHead({ id, title, rows, select }) {
+  const every = select && rows.length > 0 && rows.every((row) => select.has(row.public_id))
+  return (
+    <div className="ord-group__head">
+      {title && (
+        <h2 id={id} className="ord-group__title">
+          {title}
+        </h2>
+      )}
+      {select && rows.length > 0 && (
+        <button type="button" className="ord-linkbtn" onClick={() => select.all(rows, !every)}>
+          {every ? 'Untick all' : 'Select all'}
+        </button>
+      )}
     </div>
   )
 }
@@ -78,6 +111,13 @@ export default function Orders() {
   const [detail, setDetail] = useState(null)
   const [ask, setAsk] = useState(null)
   const [message, setMessage] = useState('')
+  // The last single move, for Undo beside its message: { publicId, number, from, to }.
+  const [lastMove, setLastMove] = useState(null)
+  // Why each order Select couldn't move was refused, under the message.
+  const [refused, setRefused] = useState([])
+  const [selecting, setSelecting] = useState(false)
+  const [picked, setPicked] = useState(() => new Set())
+  const [bulk, setBulk] = useState(null)
   const [notice, setNotice] = useState(null)
   const [permission, setPermission] = useState(() => (canNotify() ? Notification.permission : 'unsupported'))
   const [sound, setSound] = useState(soundWanted)
@@ -249,9 +289,15 @@ export default function Orders() {
     setDetail((was) => (was?.publicId === order.public_id ? { ...was, order, error: '' } : was))
   }, [])
 
+  const clearMessage = useCallback(() => {
+    setMessage('')
+    setLastMove(null)
+    setRefused([])
+  }, [])
+
   const openOrder = useCallback(
     (row) => {
-      setMessage('')
+      clearMessage()
       setNotice((was) => (was?.order.public_id === row.public_id ? null : was))
       setDetail({ publicId: row.public_id, order: null, error: '' })
       // Opening it only reads it: the shop says it has seen it with Noted.
@@ -262,49 +308,69 @@ export default function Orders() {
           if (!failed(err)) setDetail((was) => (was?.publicId === row.public_id ? { ...was, error: err.message } : was))
         })
     },
-    [applyOrder, failed],
+    [applyOrder, failed, clearMessage],
   )
 
   const closeOrder = useCallback(() => {
     setDetail(null)
-    setMessage('')
-  }, [])
+    clearMessage()
+  }, [clearMessage])
 
   useEffect(() => {
     if (!detail) return undefined
     document.body.classList.add('has-sheet')
     const onKey = (event) => {
-      if (event.key === 'Escape' && !ask) closeOrder()
+      if (event.key === 'Escape' && !ask && !bulk) closeOrder()
     }
     window.addEventListener('keydown', onKey)
     return () => {
       document.body.classList.remove('has-sheet')
       window.removeEventListener('keydown', onKey)
     }
-  }, [detail, ask, closeOrder])
+  }, [detail, ask, bulk, closeOrder])
 
   /* ---------------- the buttons, asked first ---------------- */
 
-  const askTo = useCallback((order, to) => setAsk({ order, to, busy: false, error: '' }), [])
+  const askTo = useCallback(
+    (order, to, { back = false } = {}) => setAsk({ order, to, back, busy: false, error: '' }),
+    [],
+  )
   const notNow = useCallback(() => setAsk(null), [])
 
   async function yes(reason) {
     if (!ask || ask.busy) return
-    const { order, to } = ask
+    const { order, to, back } = ask
     setAsk((was) => ({ ...was, busy: true, error: '' }))
     try {
       const updated =
         to === 'paid'
           ? await api.markOrderPaid(order.public_id)
-          : await api.changeOrderStatus(order.public_id, to, { reason })
+          : await api.changeOrderStatus(order.public_id, to, { reason, fromStatus: order.status })
       applyOrder(updated)
       setAsk(null)
+      setRefused([])
+      if (to === 'paid') {
+        setLastMove(null)
+        setMessage(`${updated.number} marked paid.`)
+      } else if (to === 'cancelled') {
+        setLastMove(null)
+        setMessage(`${updated.number} cancelled.`)
+      } else {
+        const now = STAGE_LABEL[updated.stage] ?? updated.stage
+        setMessage(back ? `${updated.number} moved back to ${now}.` : `${updated.number} is now ${now}.`)
+        // A step forward can be undone at once; a step back is itself the undo.
+        setLastMove(
+          back ? null : { publicId: updated.public_id, number: updated.number, from: updated.status, to: order.status },
+        )
+      }
       refresh()
     } catch (err) {
       if (failed(err)) return
       if (err.status === 409) {
         // Moved meanwhile (another phone, another tab): show it as it is now.
         setAsk(null)
+        setLastMove(null)
+        setRefused([])
         setMessage(`${order.number} was already changed, so nothing was done. It’s shown as it is now.`)
         api.getOrder(order.public_id).then(applyOrder).catch(() => {})
         refresh()
@@ -314,11 +380,106 @@ export default function Orders() {
     }
   }
 
+  /** Undo the last single step forward: straight back, no question (Undo is the answer). */
+  async function undo() {
+    const move = lastMove
+    if (!move) return
+    setLastMove(null)
+    try {
+      const updated = await api.changeOrderStatus(move.publicId, move.to, { fromStatus: move.from })
+      applyOrder(updated)
+      setMessage(`${updated.number} is back at ${STAGE_LABEL[updated.stage] ?? updated.stage}.`)
+      refresh()
+    } catch (err) {
+      if (failed(err)) return
+      setMessage(err.status === 409 ? `${move.number} was changed meanwhile, so it wasn’t undone.` : err.message)
+      api.getOrder(move.publicId).then(applyOrder).catch(() => {})
+      refresh()
+    }
+  }
+
+  // A message goes after 10 seconds, unless it lists orders Select couldn't move.
   useEffect(() => {
-    if (!message || detail) return undefined
-    const timer = setTimeout(() => setMessage(''), 8000)
+    if (!message || detail || refused.length > 0) return undefined
+    const timer = setTimeout(clearMessage, 10_000)
     return () => clearTimeout(timer)
-  }, [message, detail])
+  }, [message, detail, refused, clearMessage])
+
+  /* ---------------- Select: many at once ---------------- */
+
+  function toggleSelecting() {
+    setSelecting((on) => !on)
+    setPicked(new Set())
+  }
+
+  const toggleOne = useCallback(
+    (order) =>
+      setPicked((had) => {
+        const next = new Set(had)
+        if (next.has(order.public_id)) next.delete(order.public_id)
+        else next.add(order.public_id)
+        return next
+      }),
+    [],
+  )
+
+  const tickAll = useCallback(
+    (rows, on) =>
+      setPicked((had) => {
+        const next = new Set(had)
+        for (const row of rows) {
+          if (on) next.add(row.public_id)
+          else next.delete(row.public_id)
+        }
+        return next
+      }),
+    [],
+  )
+
+  /** Every order on screen, by id, as it is shown now. */
+  function shownRows() {
+    const rows = new Map()
+    for (const list of [todayRows, unseenRows, search?.items, ...Object.values(openDays)]) {
+      if (Array.isArray(list)) for (const row of list) rows.set(row.public_id, row)
+    }
+    return rows
+  }
+
+  /** Look again at everything on screen: the lists, open days, and the search. */
+  function reloadShown() {
+    refresh()
+    for (const [day, rows] of Object.entries(openDays)) {
+      if (!Array.isArray(rows)) continue
+      api
+        .listOrders({ day, board: true, limit: LIST_LIMIT })
+        .then((found) => setOpenDays((had) => (had[day] ? { ...had, [day]: found.items } : had)))
+        .catch((err) => failed(err))
+    }
+    if (search?.term) {
+      const q = search.term
+      api
+        .listOrders({ q, limit: 20 })
+        .then((found) => setSearch((was) => (was?.term === q ? { term: q, ...found } : was)))
+        .catch((err) => failed(err))
+    }
+  }
+
+  async function bulkYes() {
+    if (!bulk || bulk.busy) return
+    setBulk((was) => ({ ...was, busy: true, error: '' }))
+    try {
+      const words = bulkResultText(await api.bulkOrderStatus(bulk.plan.moves))
+      setBulk(null)
+      setPicked(new Set())
+      setLastMove(null)
+      setMessage(words.head)
+      setRefused(words.refused)
+      reloadShown()
+    } catch (err) {
+      if (failed(err)) return
+      setBulk((was) => ({ ...was, busy: false, error: err.message }))
+    }
+  }
 
   /* ---------------- notices and sound ---------------- */
 
@@ -354,9 +515,12 @@ export default function Orders() {
 
   const board = groupBoard(todayRows, unseenRows, today)
   const unseen = summary?.unseen ?? 0
+  const select = selecting ? { has: (id) => picked.has(id), toggle: toggleOne, all: tickAll } : null
+  const byId = selecting ? shownRows() : null
+  const plan = selecting ? bulkPlan([...picked].map((id) => byId.get(id)).filter(Boolean)) : null
 
   return (
-    <div className="ord-page">
+    <div className={`ord-page${selecting ? ' is-selecting' : ''}`}>
       <div className="admin__head ord-head">
         <div>
           <h1>
@@ -365,6 +529,14 @@ export default function Orders() {
           <p className="admin__sub">Today, {dayLabel(today)} · times in India</p>
         </div>
         <div className="ord-head__tools">
+          <button
+            type="button"
+            className={`btn btn--small ${selecting ? 'btn--primary' : 'btn--ghost'}`}
+            aria-pressed={selecting}
+            onClick={toggleSelecting}
+          >
+            {selecting ? 'Done' : 'Select'}
+          </button>
           {permission === 'default' && (
             <button type="button" className="btn btn--ghost btn--small" onClick={turnOnNotices}>
               Turn on notices
@@ -388,9 +560,26 @@ export default function Orders() {
       </label>
 
       {message && !detail && (
-        <p className="ord-message" role="status">
-          {message}
-        </p>
+        <div className="ord-message" role="status">
+          <p>
+            {message}
+            {lastMove && (
+              <button type="button" className="ord-linkbtn ord-message__undo" onClick={undo}>
+                Undo
+              </button>
+            )}
+          </p>
+          {refused.length > 0 && (
+            <ul className="ord-message__list">
+              {refused.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          )}
+          <button type="button" className="ord-message__close" aria-label="Dismiss" onClick={clearMessage}>
+            ×
+          </button>
+        </div>
       )}
 
       {search ? (
@@ -401,11 +590,12 @@ export default function Orders() {
             <p className="admin__hint">{search.error || `No orders match “${search.term}”.`}</p>
           ) : (
             <>
-              <h2 className="ord-group__title">
-                {search.items.length}
-                {search.next_cursor ? '+' : ''} found
-              </h2>
-              <Cards rows={search.items} onOpen={openOrder} onAsk={askTo} />
+              <GroupHead
+                title={`${search.items.length}${search.next_cursor ? '+' : ''} found`}
+                rows={search.items}
+                select={select}
+              />
+              <Cards rows={search.items} onOpen={openOrder} onAsk={askTo} select={select} />
               {search.next_cursor && (
                 <button type="button" className="btn btn--ghost ord-more" onClick={searchMore} disabled={search.loadingMore}>
                   {search.loadingMore ? 'Loading…' : 'Load more'}
@@ -420,21 +610,17 @@ export default function Orders() {
 
           {board.stillUnseen.length > 0 && (
             <section className="ord-group" aria-labelledby="ord-still-unseen">
-              <h2 id="ord-still-unseen" className="ord-group__title">
-                Still unseen
-              </h2>
-              <Cards rows={board.stillUnseen} onOpen={openOrder} onAsk={askTo} />
+              <GroupHead id="ord-still-unseen" title="Still unseen" rows={board.stillUnseen} select={select} />
+              <Cards rows={board.stillUnseen} onOpen={openOrder} onAsk={askTo} select={select} />
             </section>
           )}
 
           <section className="ord-group" aria-labelledby="ord-today">
-            <h2 id="ord-today" className="ord-group__title">
-              Today
-            </h2>
+            <GroupHead id="ord-today" title="Today" rows={board.today} select={select} />
             {board.today.length === 0 ? (
               <p className="admin__hint">No orders yet today.</p>
             ) : (
-              <Cards rows={board.today} onOpen={openOrder} onAsk={askTo} />
+              <Cards rows={board.today} onOpen={openOrder} onAsk={askTo} select={select} />
             )}
           </section>
 
@@ -464,7 +650,16 @@ export default function Orders() {
                       <span aria-hidden="true">{openDays[day] ? '▾' : '›'}</span>
                     </button>
                     {openDays[day] === 'loading' && <div className="admin-loading">Loading…</div>}
-                    {Array.isArray(openDays[day]) && <Cards rows={openDays[day]} onOpen={openOrder} onAsk={askTo} />}
+                    {Array.isArray(openDays[day]) && (
+                      <>
+                        {select && openDays[day].length > 0 && (
+                          <div className="ord-days__select">
+                            <GroupHead rows={openDays[day]} select={select} />
+                          </div>
+                        )}
+                        <Cards rows={openDays[day]} onOpen={openOrder} onAsk={askTo} select={select} />
+                      </>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -487,6 +682,7 @@ export default function Orders() {
           order={detail.order}
           error={detail.error}
           message={message}
+          onUndo={lastMove ? undo : null}
           onBack={closeOrder}
           onAsk={askTo}
         />
@@ -494,14 +690,47 @@ export default function Orders() {
 
       {ask && (
         <ConfirmDialog
-          key={`${ask.order.public_id}-${ask.to}`}
-          text={confirmText(ask.order, ask.to)}
+          key={`${ask.order.public_id}-${ask.to}-${ask.back}`}
+          text={confirmText(ask.order, ask.to, { back: ask.back })}
           needsReason={ask.to === 'cancelled'}
           busy={ask.busy}
           error={ask.error}
           onYes={yes}
           onNo={notNow}
         />
+      )}
+
+      {bulk && (
+        <ConfirmDialog
+          key="bulk"
+          text={bulkText(bulk.plan)}
+          busy={bulk.busy}
+          error={bulk.error}
+          onYes={bulkYes}
+          onNo={() => setBulk(null)}
+        />
+      )}
+
+      {selecting && !detail && (
+        <div className="ord-selectbar" role="region" aria-label="Selected orders">
+          <span className="ord-selectbar__count">{picked.size} selected</span>
+          <button
+            type="button"
+            className="btn btn--ghost btn--small"
+            onClick={() => setPicked(new Set())}
+            disabled={picked.size === 0}
+          >
+            Clear
+          </button>
+          <button
+            type="button"
+            className="btn btn--primary btn--small"
+            onClick={() => setBulk({ plan, busy: false, error: '' })}
+            disabled={plan.moves.length === 0}
+          >
+            Move one step forward
+          </button>
+        </div>
       )}
 
       {notice && (

@@ -394,8 +394,20 @@ export const getPickList = () => request('/orders/picklist', { auth: true })
 export const getOrder = (publicId) => request(orderPath(publicId), { auth: true })
 
 /** Move an order on, or cancel it (`to: 'cancelled'` with a reason). Returns it. */
-export const changeOrderStatus = (publicId, to, { note = '', reason = '' } = {}) =>
-  request(`${orderPath(publicId)}/status`, { method: 'POST', body: body({ to, note, reason }), auth: true })
+export const changeOrderStatus = (publicId, to, { note = '', reason = '', fromStatus = null } = {}) =>
+  request(`${orderPath(publicId)}/status`, {
+    method: 'POST',
+    // from_status: where the screen showed it. Moved since, and nothing is done (409 order_moved).
+    body: body({ to, note, reason, ...(fromStatus ? { from_status: fromStatus } : {}) }),
+    auth: true,
+  })
+
+/**
+ * Several orders, each one step forward: moves are [{ public_id, from_status, to }].
+ * Returns { moved: [public_id], refused: [{ public_id, number, message }] }.
+ */
+export const bulkOrderStatus = (moves) =>
+  request('/orders/bulk-status', { method: 'POST', body: body({ moves }), auth: true })
 
 /** The shop collected the money itself. Returns the order. */
 export const markOrderPaid = (publicId, note = '') =>

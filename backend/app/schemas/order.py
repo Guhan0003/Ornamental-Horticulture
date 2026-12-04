@@ -20,6 +20,8 @@ PaymentStatus = Literal["due", "pending", "paid", "failed", "refunded"]
 Stage = Literal["awaiting", "paid", "noted", "nursery", "out", "delivered", "cancelled"]
 # The status the Orders screen's one button sends.
 ShopNext = Literal["confirmed", "packed", "shipped", "delivered"]
+# The status the Orders screen's "back one step" sends.
+ShopBack = Literal["placed", "confirmed", "packed", "shipped"]
 # What stands between the customer and placing the order.
 Blocker = Literal["name_required", "phone_required", "address_required", "cart_empty", "cart_problems"]
 
@@ -240,6 +242,9 @@ class BoardFields(BaseModel):
     # The status the one button moves it to; null for no button (awaiting
     # payment, cancelled, delivered).
     shop_next: ShopNext | None
+    # The status one step back, to undo a press; null when there is none (paid,
+    # awaiting payment, cancelled).
+    shop_back: ShopBack | None
     # Cancelled after it was paid, or money arrived that has to go back.
     refund_due: bool
     paid_at: datetime | None
@@ -307,9 +312,41 @@ class StatusChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     to: OrderStatus
+    # The status the shop's screen showed when the button was pressed. When it is
+    # sent and the order has moved since (another phone, another tab), the move is
+    # refused (409 order_moved) rather than made from a status nobody saw.
+    from_status: OrderStatus | None = None
     note: Text(500) = ""
     # Required to cancel; `note` is used when this is left out.
     reason: Text(500) = ""
+
+
+class BulkMove(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    public_id: str = Field(min_length=1, max_length=64)
+    # Where the screen showed it, and the next step from there.
+    from_status: OrderStatus
+    to: OrderStatus
+
+
+class BulkStatusChange(BaseModel):
+    """Several orders, each one step forward, from the Orders screen's Select."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    moves: list[BulkMove] = Field(min_length=1, max_length=100)
+
+
+class BulkRefusal(BaseModel):
+    public_id: str
+    number: str | None
+    message: str
+
+
+class BulkStatusResult(BaseModel):
+    moved: list[str]
+    refused: list[BulkRefusal]
 
 
 class MarkPaid(BaseModel):

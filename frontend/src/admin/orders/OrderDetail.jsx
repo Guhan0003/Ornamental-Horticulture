@@ -1,5 +1,4 @@
 import { useEffect, useRef } from 'react'
-import { imageSrc } from '../../lib/api.js'
 import {
   ACTOR_LABEL,
   STAGE_LABEL,
@@ -12,7 +11,7 @@ import {
   telLink,
   whatsappLink,
 } from './board.js'
-import { NextAction, StageTrack } from './OrderCard.jsx'
+import { BackStep, NextAction, Photo, StageTrack } from './OrderCard.jsx'
 
 const PROVIDER = { payu: 'PayU', razorpay: 'Razorpay', simulated: 'Test', manual: 'Collected by the shop' }
 const ATTEMPT = { created: 'Started', succeeded: 'Paid', failed: 'Failed' }
@@ -49,7 +48,7 @@ function Row({ label, children }) {
  * Never shown: row ids, card details, PayU's stored message, the email retry
  * (that is the Payments page's).
  */
-export default function OrderDetail({ order, error, message, onBack, onAsk }) {
+export default function OrderDetail({ order, error, message, onUndo, onBack, onAsk }) {
   const back = useRef(null)
 
   useEffect(() => {
@@ -92,15 +91,23 @@ export default function OrderDetail({ order, error, message, onBack, onAsk }) {
         </header>
 
         {message && (
-          <p className="ord-message" role="status">
-            {message}
-          </p>
+          <div className="ord-message" role="status">
+            <p>
+              {message}
+              {onUndo && (
+                <button type="button" className="ord-linkbtn ord-message__undo" onClick={onUndo}>
+                  Undo
+                </button>
+              )}
+            </p>
+          </div>
         )}
 
         <section className="ord-section">
           <StageTrack stage={order.stage} />
           <NextAction order={order} onAsk={onAsk} />
           <div className="ord-detail__tools">
+            <BackStep order={order} onAsk={onAsk} />
             <a className="btn btn--ghost btn--small" href={`/admin/orders/${encodeURIComponent(order.public_id)}/slip`} target="_blank" rel="noopener">
               Print slip
             </a>
@@ -152,11 +159,7 @@ export default function OrderDetail({ order, error, message, onBack, onAsk }) {
           <ul className="ord-items">
             {order.items.map((item, index) => (
               <li key={index} className="ord-item">
-                {item.image_url ? (
-                  <img className="ord-line__photo" src={imageSrc(item.image_url)} alt="" loading="lazy" width="44" height="44" />
-                ) : (
-                  <span className="ord-line__photo" aria-hidden="true" />
-                )}
+                <Photo url={item.image_url} />
                 <span className="ord-item__name">
                   {item.plant_name}
                   {item.variant_label && <span className="ord-line__size"> · {item.variant_label}</span>}

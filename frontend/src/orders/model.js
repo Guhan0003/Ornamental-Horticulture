@@ -55,12 +55,18 @@ export function formatCountdown(seconds) {
 
 /* ---------------- words ---------------- */
 
+/**
+ * The customer's words for a status. The shop's own steps (noted, at the
+ * nursery) are "Ordered" to the customer; the server already sends them as
+ * placed, and these words say the same should one ever arrive. "shipped" is the
+ * order leaving the nursery for the door: Shipped and Out for delivery at once.
+ */
 export const STATUS_WORDS = Object.freeze({
   awaiting_payment: 'Waiting for payment',
-  placed: 'Placed',
-  confirmed: 'Confirmed',
-  packed: 'Packed',
-  shipped: 'Shipped',
+  placed: 'Ordered',
+  confirmed: 'Ordered',
+  packed: 'Ordered',
+  shipped: 'Out for delivery',
   delivered: 'Delivered',
   cancelled: 'Cancelled',
 })
@@ -90,14 +96,24 @@ export function eventWords(event, previous = null) {
     if (event.payment_status === 'paid') return 'Payment received'
   }
   if (event.status === 'placed' && event.payment_status === 'paid' && previous?.status === 'awaiting_payment') {
-    return 'Payment received · Order placed'
+    return 'Payment received · Ordered'
   }
-  if (!previous && event.status === 'awaiting_payment') return 'Order placed · Waiting for payment'
+  if (!previous && event.status === 'awaiting_payment') return 'Order started · Waiting for payment'
+  if (event.status === 'shipped') return 'Shipped · Out for delivery'
   return statusWords(event.status)
 }
 
-export const STEPS = Object.freeze(['placed', 'confirmed', 'packed', 'shipped', 'delivered'])
-const STAMPS = { placed: 'placed_at', confirmed: 'confirmed_at', packed: 'packed_at', shipped: 'shipped_at', delivered: 'delivered_at' }
+/**
+ * The four steps the customer sees, like any shop's tracker. The order is
+ * Ordered until it leaves the nursery; leaving lights Shipped and Out for
+ * delivery together (the nursery takes it to the door itself), so both carry
+ * the same time.
+ */
+export const STEPS = Object.freeze(['ordered', 'shipped', 'out', 'delivered'])
+const STEP_LABEL = { ordered: 'Ordered', shipped: 'Shipped', out: 'Out for delivery', delivered: 'Delivered' }
+const STAMPS = { ordered: 'placed_at', shipped: 'shipped_at', out: 'shipped_at', delivered: 'delivered_at' }
+// How far each status has got: the last step it lights.
+const REACHED = { placed: 0, confirmed: 0, packed: 0, shipped: 2, delivered: 3 }
 
 /**
  * The order's journey as steps to draw: each `{key, label, done, current, at}`.
@@ -109,11 +125,11 @@ export function progressSteps(order) {
   // An order cancelled while it waited for its payment was never placed.
   const placed =
     order.status !== 'awaiting_payment' && (!cancelled || ['due', 'paid', 'refunded'].includes(order.payment_status))
-  const reached = STEPS.indexOf(order.status)
+  const reached = REACHED[order.status] ?? -1
   return STEPS.map((key, index) => {
-    const at = key === 'placed' ? (placed ? order.placed_at : null) : (order[STAMPS[key]] ?? null)
+    const at = key === 'ordered' ? (placed ? order.placed_at : null) : (order[STAMPS[key]] ?? null)
     const done = cancelled ? Boolean(at) : index <= reached
-    return { key, label: STATUS_WORDS[key], done, current: !cancelled && index === reached, at: done ? at : null }
+    return { key, label: STEP_LABEL[key], done, current: !cancelled && index === reached, at: done ? at : null }
   })
 }
 

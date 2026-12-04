@@ -244,12 +244,33 @@ const STEP_ASK = {
   delivered: { title: (number) => `Was ${number} delivered?`, yes: 'Yes, delivered' },
 }
 
+/** The stage each stored status is shown as (the server's views.STAGES). */
+export const STATUS_STAGE = {
+  awaiting_payment: 'awaiting',
+  placed: 'paid',
+  confirmed: 'noted',
+  packed: 'nursery',
+  shipped: 'out',
+  delivered: 'delivered',
+  cancelled: 'cancelled',
+}
+export const stageOf = (status) => STAGE_LABEL[STATUS_STAGE[status]] ?? status
+
 /**
  * The confirm dialog's words for one of the shop's buttons: `to` is the status
- * the button sends, or "paid" for Mark paid, or "cancelled".
+ * the button sends, or "paid" for Mark paid, or "cancelled". With `back`, it is
+ * the step back that undoes a press.
  */
-export function confirmText(order, to) {
+export function confirmText(order, to, { back = false } = {}) {
   const who = `${order.contact_name} · ${plantCount(order.item_count)}`
+  if (back) {
+    return {
+      title: `Move ${order.number} back to ${stageOf(to)}?`,
+      detail: `${who} · now ${STAGE_LABEL[order.stage] ?? order.stage}. The step is undone.`,
+      yes: `Yes, back to ${stageOf(to)}`,
+      no: 'Not now',
+    }
+  }
   if (to === 'cancelled') {
     return {
       title: `Cancel ${order.number}?`,
@@ -269,6 +290,54 @@ export function confirmText(order, to) {
   const ask = STEP_ASK[to]
   if (!ask) return { title: `Move ${order.number} on?`, detail: who, yes: 'Yes', no: 'Not now' }
   return { title: ask.title(order.number), detail: who, yes: ask.yes, no: 'Not now' }
+}
+
+/* ---------------- Select: many at once ---------------- */
+
+/**
+ * What "Move one step forward" would do to the selected orders: the moves to
+ * send (each one's next step, from where the screen shows it), grouped for the
+ * question ("2 orders · Noted → At nursery"), and how many have no step to take
+ * (delivered, cancelled, waiting for payment), which are left as they are.
+ */
+export function bulkPlan(rows) {
+  const moves = []
+  const groups = new Map()
+  let stuck = 0
+  for (const row of rows) {
+    if (!row.shop_next) {
+      stuck += 1
+      continue
+    }
+    moves.push({ public_id: row.public_id, from_status: row.status, to: row.shop_next })
+    const key = `${row.stage}>${row.shop_next}`
+    const group = groups.get(key) ?? { from: STAGE_LABEL[row.stage] ?? row.stage, to: stageOf(row.shop_next), count: 0 }
+    group.count += 1
+    groups.set(key, group)
+  }
+  return { moves, groups: [...groups.values()], stuck }
+}
+
+/** The question before moving many: a title, and a line per group. */
+export function bulkText(plan) {
+  const lines = plan.groups.map((group) => `${orderCount(group.count)} · ${group.from} → ${group.to}`)
+  if (plan.stuck > 0) lines.push(`${orderCount(plan.stuck)} with no next step, left as they are`)
+  return {
+    title: `Move ${orderCount(plan.moves.length)} one step forward?`,
+    detail: 'Each goes to its next stage only.',
+    lines,
+    yes: 'Yes, move them',
+    no: 'Not now',
+  }
+}
+
+/** After moving many: "Moved 3 orders." and, for each one refused, why. */
+export function bulkResultText(result) {
+  const moved = result.moved.length
+  return {
+    head: moved ? `Moved ${orderCount(moved)} one step forward.` : 'Nothing was moved.',
+    refused: result.refused.map((r) => `${r.number ?? 'An order'}: ${r.message}`),
+  }
 }
 
 /* ---------------- WhatsApp ---------------- */

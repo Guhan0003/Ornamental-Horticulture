@@ -67,7 +67,11 @@ test('the payment countdown counts to a deadline and stops at zero', () => {
 
 test('statuses and payments in plain words', () => {
   assert.equal(statusWords('awaiting_payment'), 'Waiting for payment')
-  assert.equal(statusWords('shipped'), 'Shipped')
+  assert.equal(statusWords('placed'), 'Ordered')
+  assert.equal(statusWords('shipped'), 'Out for delivery')
+  // The shop's own steps are still just "Ordered" to the customer.
+  assert.equal(statusWords('confirmed'), 'Ordered')
+  assert.equal(statusWords('packed'), 'Ordered')
   assert.equal(paymentWords('due'), 'Pay on confirmation')
   assert.equal(paymentWords('pending'), 'Waiting for payment')
   assert.equal(paymentWords('paid'), 'Paid')
@@ -83,49 +87,65 @@ test('the timeline names payment changes, not just statuses', () => {
     { status: 'awaiting_payment', payment_status: 'failed' },
     { status: 'awaiting_payment', payment_status: 'pending' },
     { status: 'placed', payment_status: 'paid' },
-    { status: 'confirmed', payment_status: 'paid' },
+    { status: 'shipped', payment_status: 'paid' },
+    { status: 'delivered', payment_status: 'paid' },
   ]
   assert.deepEqual(
     events.map((event, index) => eventWords(event, events[index - 1] ?? null)),
     [
-      'Order placed · Waiting for payment',
+      'Order started · Waiting for payment',
       'Payment failed',
       'Trying the payment again',
-      'Payment received · Order placed',
-      'Confirmed',
+      'Payment received · Ordered',
+      'Shipped · Out for delivery',
+      'Delivered',
     ],
   )
-  assert.equal(eventWords({ status: 'placed', payment_status: 'due' }, null), 'Placed')
+  assert.equal(eventWords({ status: 'placed', payment_status: 'due' }, null), 'Ordered')
   const due = { status: 'placed', payment_status: 'due' }
   assert.equal(eventWords({ status: 'placed', payment_status: 'paid' }, due), 'Payment received')
 })
 
-test('the steps an order has reached', () => {
+test('the four steps: Ordered until it leaves the nursery, then Shipped and Out for delivery together', () => {
   const order = {
-    status: 'packed',
-    payment_status: 'due',
+    status: 'placed',
+    payment_status: 'paid',
     placed_at: 'p',
-    confirmed_at: 'c',
-    packed_at: 'k',
+    confirmed_at: null,
+    packed_at: null,
     shipped_at: null,
     delivered_at: null,
   }
-  const steps = progressSteps(order)
-  assert.deepEqual(steps.map((s) => [s.key, s.done, s.current, s.at]), [
-    ['placed', true, false, 'p'],
-    ['confirmed', true, false, 'c'],
-    ['packed', true, true, 'k'],
-    ['shipped', false, false, null],
-    ['delivered', false, false, null],
+  const view = (o) => progressSteps(o).map((s) => [s.key, s.label, s.done, s.current, s.at])
+  assert.deepEqual(view(order), [
+    ['ordered', 'Ordered', true, true, 'p'],
+    ['shipped', 'Shipped', false, false, null],
+    ['out', 'Out for delivery', false, false, null],
+    ['delivered', 'Delivered', false, false, null],
+  ])
+  // Should a shop step ever reach the page, it lights nothing more.
+  assert.deepEqual(view({ ...order, status: 'packed' }), view(order))
+
+  const out = { ...order, status: 'shipped', shipped_at: 's' }
+  assert.deepEqual(view(out), [
+    ['ordered', 'Ordered', true, false, 'p'],
+    ['shipped', 'Shipped', true, false, 's'],
+    ['out', 'Out for delivery', true, true, 's'],
+    ['delivered', 'Delivered', false, false, null],
+  ])
+  const delivered = { ...out, status: 'delivered', delivered_at: 'd' }
+  assert.deepEqual(progressSteps(delivered).map((s) => [s.done, s.current, s.at]), [
+    [true, false, 'p'], [true, false, 's'], [true, false, 's'], [true, true, 'd'],
   ])
 
-  const cancelled = { ...order, status: 'cancelled', packed_at: null }
+  const cancelled = { ...order, status: 'cancelled', payment_status: 'refunded' }
   assert.deepEqual(progressSteps(cancelled).map((s) => [s.done, s.current]), [
-    [true, false], [true, false], [false, false], [false, false], [false, false],
+    [true, false], [false, false], [false, false], [false, false],
   ])
   // Cancelled while it waited for its payment: it was never placed.
-  const unpaid = { ...cancelled, payment_status: 'pending', confirmed_at: null }
+  const unpaid = { ...cancelled, payment_status: 'pending' }
   assert.ok(progressSteps(unpaid).every((s) => !s.done))
+  assert.ok(progressSteps({ ...order, status: 'awaiting_payment', payment_status: 'pending' }).every((s) => !s.done))
 })
 
 test('a list row names its first plant and how many more', () => {

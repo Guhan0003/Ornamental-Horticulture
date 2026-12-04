@@ -84,7 +84,9 @@ def list_own(db: Session, user: User, cursor: str | None, limit: int = DEFAULT_L
     orders, next_cursor = _page(db, select(Order).where(Order.user_id == user.id), cursor, limit)
     firsts = views.first_items(db, [order.id for order in orders])
     return {
-        "items": [views.customer_summary(order, firsts.get(order.id)) for order in orders],
+        "items": [
+            views.customer_eyes(views.customer_summary(order, firsts.get(order.id))) for order in orders
+        ],
         "next_cursor": next_cursor,
     }
 

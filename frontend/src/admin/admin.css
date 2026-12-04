@@ -2257,3 +2257,226 @@ body.is-slip {
     display: none;
   }
 }
+
+/* ---- Orders: a tidier card, Select, a step back ---- */
+
+.ord-card {
+  padding: 0.85rem 1rem 0.8rem;
+}
+
+.ord-card.is-selected {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 9%, var(--panel));
+}
+
+.ord-card__head {
+  align-items: center;
+}
+
+/* Beats the admin form's full-width inputs. */
+.ord-card .ord-card__check {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.ord-card__who {
+  margin-top: 0.25rem;
+}
+
+.ord-card__where {
+  color: var(--ink-dim);
+}
+
+.ord-card .ord-lines {
+  margin-top: 0.6rem;
+  gap: 0.35rem;
+}
+
+.ord-card .ord-line {
+  grid-template-columns: 2.25rem 1fr auto;
+  gap: 0.6rem;
+  font-size: 0.9rem;
+}
+
+.ord-card .ord-line__photo {
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 0.4rem;
+}
+
+.ord-line__more {
+  margin: 0.3rem 0 0 2.85rem;
+  font-size: 0.85rem;
+  color: var(--ink-dim);
+}
+
+.ord-card__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem 0.75rem;
+  flex-wrap: wrap;
+  margin-top: 0.75rem;
+  padding-top: 0.7rem;
+  border-top: 1px solid rgba(242, 239, 228, 0.08);
+}
+
+.ord-card__state {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.ord-card__state .ord-flag {
+  margin-right: 0;
+}
+
+.ord-card .ord-next {
+  margin-top: 0;
+  margin-left: auto;
+}
+
+.ord-card .ord-next__button {
+  min-width: 0;
+}
+
+.ord-stage.is-paid {
+  color: var(--warn);
+}
+
+/* The five stages as a slim bar on a card. */
+.ord-bar {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.ord-bar__seg {
+  width: 1rem;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line);
+}
+
+.ord-bar__seg.is-done,
+.ord-bar__seg.is-current {
+  background: var(--accent);
+}
+
+.ord-group__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.ord-group__head .ord-group__title {
+  margin: 0;
+}
+
+.ord-days__select {
+  margin-top: 0.6rem;
+}
+
+.ord-days__select .ord-group__head {
+  justify-content: flex-end;
+  margin-bottom: 0;
+}
+
+.ord-linkbtn {
+  padding: 0;
+  font: inherit;
+  font-size: 0.88rem;
+  color: var(--accent);
+  background: none;
+  border: 0;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.ord-message {
+  position: relative;
+  padding-right: 2.25rem;
+}
+
+.ord-message p {
+  margin: 0;
+}
+
+.ord-message__undo {
+  margin-left: 0.6rem;
+}
+
+.ord-message__list {
+  margin: 0.4rem 0 0;
+  padding-left: 1.1rem;
+  color: var(--ink-dim);
+}
+
+.ord-message__close {
+  position: absolute;
+  top: 0.3rem;
+  right: 0.5rem;
+  padding: 0.1rem 0.35rem;
+  font-size: 1.2rem;
+  line-height: 1;
+  color: var(--ink-dim);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.ord-detail__tools {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.ord-modal__lines {
+  margin: 0.6rem 0 0;
+  padding-left: 1.1rem;
+  font-size: 0.92rem;
+}
+
+/* Select's bar, at the foot of the screen while Select is on. */
+.ord-page.is-selecting {
+  padding-bottom: 5rem;
+}
+
+.ord-selectbar {
+  position: fixed;
+  left: 50%;
+  bottom: calc(1rem + env(safe-area-inset-bottom));
+  z-index: 35;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: min(40rem, calc(100% - 2rem));
+  padding: 0.65rem 0.8rem 0.65rem 1rem;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 0.9rem;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+}
+
+.ord-selectbar__count {
+  margin-right: auto;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ord-page.is-selecting .ord-notice {
+  bottom: calc(5.25rem + env(safe-area-inset-bottom));
+}

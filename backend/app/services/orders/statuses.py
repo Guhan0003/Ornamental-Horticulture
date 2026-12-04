@@ -9,6 +9,10 @@ that does it.
 - awaiting_payment -> placed happens only when a payment succeeds.
 - Forward moves after that are the shop's (the dashboard), and may skip a step:
   marking a confirmed order shipped also stamps it packed.
+- The shop may also step back one place at a time (a button pressed by mistake):
+  shipped back to packed, delivered back to shipped, confirmed back to placed. The
+  step undone loses its time stamp; the history keeps both moves. Never back to
+  awaiting_payment: only the payment puts an order there or takes it out.
 - The customer may cancel while awaiting payment, placed or confirmed; the shop
   any time before delivery; the system only an unpaid order that waited too long.
   (Whether a *paid* order may be cancelled by the customer is cancelling.py's rule.)
@@ -77,6 +81,9 @@ def _transitions() -> dict[tuple[str, str], frozenset[str]]:
     for position, start in enumerate(FORWARD):
         for later in FORWARD[position + 1 :]:
             table[(start, later)] = frozenset({ADMIN})
+        if position > 0:
+            # One step back, never more: each undo is its own deliberate press.
+            table[(start, FORWARD[position - 1])] = frozenset({ADMIN})
     return table
 
 
@@ -93,6 +100,22 @@ class BadTransition(Exception):
 
 def allowed(from_status: str, to_status: str, actor: str) -> bool:
     return actor in TRANSITIONS.get((from_status, to_status), frozenset())
+
+
+def is_back(from_status: str, to_status: str) -> bool:
+    """Whether a move undoes a step (to an earlier place on the way to delivery)."""
+    return (
+        from_status in FORWARD
+        and to_status in FORWARD
+        and FORWARD.index(to_status) < FORWARD.index(from_status)
+    )
+
+
+def one_back(status: str) -> str | None:
+    """The step before, for the shop's undo, or None: nothing comes before placed."""
+    if status in FORWARD and status != PLACED:
+        return FORWARD[FORWARD.index(status) - 1]
+    return None
 
 
 def next_forward(status: str) -> str | None:
@@ -149,7 +172,16 @@ def move(
         raise BadTransition(from_status, to_status)
 
     now = now or _now()
+    back = is_back(from_status, to_status)
     order.status = to_status
+    if back:
+        # Undone: the steps after where it now stands didn't happen (yet).
+        for undone in FORWARD[FORWARD.index(to_status) + 1 : FORWARD.index(from_status) + 1]:
+            field = STAMPS.get(undone)
+            if field:
+                setattr(order, field, None)
+        order.updated_at = now
+        return record(db, order, actor=actor, note=note, from_status=from_status, now=now)
     stamp = STAMPS.get(to_status)
     if stamp:
         setattr(order, stamp, now)

@@ -237,6 +237,29 @@ stored: cancelled while paid, or any payment record with `refund_due`. It is a f
 with a link to Payments; refunds themselves are not built yet. Each button asks first, and the status route
 refuses any other move (409) and writes the history with actor `admin`.
 
+**A step back, a stale screen, Select.** Each stage but Paid has "↩ Back to …" in the
+order's detail, asked first, to undo a press: one step back only (`shop_back`:
+`placed` / `confirmed` / `packed` / `shipped` / null), never before Paid. Going back
+clears the undone step's time (`shipped_at` after "Out from nursery", and so on),
+keeps the earlier ones, and writes a history line "Moved back a step."; back from
+Noted makes the order unseen again. Right after a single step forward the message
+offers Undo, which goes straight back without asking again. Every button sends
+`from_status`, the status its screen showed: if the order moved meanwhile (another
+phone), nothing is done (409 `order_moved`), so a stale Noted never becomes a step
+back. "Select" ticks orders on any list (or "Select all" for a list) and moves each
+one step forward from a bar at the bottom, asked first with a line per stage ("2
+orders · Noted → At nursery"). Each is moved or refused on its own, and the refused
+are listed with why.
+
+**What the customer sees.** The customer's tracker has four steps, like any shop's:
+Ordered, Shipped, Out for delivery, Delivered. Noted and At nursery are the shop's
+own business: until Out from nursery the order is simply "Ordered", and its
+`confirmed_at` / `packed_at` are sent as null. Out from nursery lights Shipped and
+Out for delivery together (the nursery takes it to the door itself); Delivered
+lights the last. The customer's history folds the shop's steps away, and a step
+the shop undid leaves no line (`views.customer_eyes`, `views.customer_events`, for the
+order page and the list).
+
 **Unseen is "not yet Noted".** An order is unseen while it is `placed`: paid (or to be
 paid to the shop) and not yet Noted. Pressing Noted moves it to `confirmed` and
 stamps `confirmed_at`, the time it was noted. Opening or reading an order doesn't
@@ -266,6 +289,11 @@ Routes added under `/api/v1/orders` (admin):
 - `GET ?day=YYYY-MM-DD&unseen=true&board=true` beside the existing `status`, `q`,
   `cursor`, `limit`. Rows gain `lines` (every item's name, size, photo, quantity).
 - `GET /summary` gains `unseen` and `awaiting_today`.
+- `POST /{public_id}/status` takes `from_status` (optional): 409 `order_moved` if the
+  order is no longer there.
+- `POST /bulk-status` `{moves: [{public_id, from_status, to}]}` (1–100) →
+  `{moved: [public_id], refused: [{public_id, number, message}]}`: each the next step
+  forward only, never a jump, a step back or a cancel; saved together.
 - `GET /days?before=YYYY-MM-DD&limit=14` → `[{day, count}]`, earlier India days with
   board orders, newest first.
 - `GET /picklist` → `{items: [{plant_name, variant_label, image_url, quantity,

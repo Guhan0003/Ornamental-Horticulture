@@ -793,9 +793,11 @@ def test_the_shop_moves_an_order_along(shop, customer):
     ]
     assert (data["next_status"], data["can_cancel"]) == (None, False)
 
-    # The customer sees every step, but not the shop's own notes.
+    # The customer sees Ordered, then nothing until it leaves the nursery (the
+    # shop's own Noted and At nursery are folded into "placed"), and never the
+    # shop's own notes.
     mine = shop.client.get(f"{ORDERS}/{order['public_id']}", headers=headers).json()
-    assert [e["status"] for e in mine["events"]] == ["placed", "confirmed", "packed", "shipped", "delivered"]
+    assert [e["status"] for e in mine["events"]] == ["placed", "shipped", "delivered"]
     assert all(e["note"] == "" for e in mine["events"][1:])
 
 
@@ -813,13 +815,13 @@ def test_a_skipped_step_is_stamped_too(shop, customer):
     "before, to",
     [
         ([], "placed"),
-        (["confirmed"], "placed"),
-        (["delivered"], "shipped"),
+        (["packed"], "placed"),  # back two steps at once
+        (["delivered"], "packed"),
         (["delivered"], "cancelled"),
-        (["confirmed"], "awaiting_payment"),
+        (["confirmed"], "awaiting_payment"),  # only the payment moves it there
     ],
 )
-def test_the_shop_cannot_go_backwards(shop, customer, before, to):
+def test_the_shop_goes_back_one_step_at_most_and_never_before_paid(shop, customer, before, to):
     asha, headers = customer()
     order = placed(shop, asha, headers)
     for step in before:

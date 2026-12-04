@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  bulkPlan,
+  bulkResultText,
+  bulkText,
+  stageOf,
   addressLines,
   buttonLabel,
   confirmText,
@@ -208,4 +212,52 @@ test('an Indian phone is shown as India reads it, any other as stored', () => {
   assert.equal(formatPhone('+14155550123'), '+14155550123')
   assert.equal(formatPhone('+9198765'), '+9198765')
   assert.equal(formatPhone(null), '')
+})
+
+/* ---------------- going back, and Select ---------------- */
+
+test('each status is named by its stage', () => {
+  assert.equal(stageOf('placed'), 'Paid')
+  assert.equal(stageOf('confirmed'), 'Noted')
+  assert.equal(stageOf('packed'), 'At nursery')
+  assert.equal(stageOf('shipped'), 'Out from nursery')
+})
+
+test('going back one step is asked in its own words', () => {
+  const order = { number: 'SW-1', contact_name: 'Asha', item_count: 2, stage: 'nursery' }
+  const text = confirmText(order, 'confirmed', { back: true })
+  assert.equal(text.title, 'Move SW-1 back to Noted?')
+  assert.equal(text.yes, 'Yes, back to Noted')
+  assert.match(text.detail, /now At nursery/)
+})
+
+test('Select moves each order one step from where it is shown, and leaves the rest', () => {
+  const rows = [
+    { public_id: 'a', status: 'placed', stage: 'paid', shop_next: 'confirmed' },
+    { public_id: 'b', status: 'confirmed', stage: 'noted', shop_next: 'packed' },
+    { public_id: 'c', status: 'confirmed', stage: 'noted', shop_next: 'packed' },
+    { public_id: 'd', status: 'delivered', stage: 'delivered', shop_next: null },
+  ]
+  const plan = bulkPlan(rows)
+  assert.deepEqual(plan.moves, [
+    { public_id: 'a', from_status: 'placed', to: 'confirmed' },
+    { public_id: 'b', from_status: 'confirmed', to: 'packed' },
+    { public_id: 'c', from_status: 'confirmed', to: 'packed' },
+  ])
+  assert.equal(plan.stuck, 1)
+  const text = bulkText(plan)
+  assert.equal(text.title, 'Move 3 orders one step forward?')
+  assert.deepEqual(text.lines, [
+    '1 order · Paid → Noted',
+    '2 orders · Noted → At nursery',
+    '1 order with no next step, left as they are',
+  ])
+})
+
+test('after Select, what moved and why any was refused', () => {
+  assert.deepEqual(
+    bulkResultText({ moved: ['a', 'b'], refused: [{ public_id: 'c', number: 'SW-3', message: 'Changed meanwhile: it is now packed.' }] }),
+    { head: 'Moved 2 orders one step forward.', refused: ['SW-3: Changed meanwhile: it is now packed.'] },
+  )
+  assert.equal(bulkResultText({ moved: [], refused: [] }).head, 'Nothing was moved.')
 })

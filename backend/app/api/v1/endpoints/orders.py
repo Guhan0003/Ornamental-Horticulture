@@ -8,7 +8,8 @@ The shop's orders, under /api/v1/orders. Every route needs the admin login.
     GET  /orders/days?before=&limit=         earlier India days with orders, and how many
     GET  /orders/picklist                    every plant still to pack, added up
     GET  /orders/{public_id}                 everything, timeline and payments too
-    POST /orders/{public_id}/status          {to, note?, reason?}
+    POST /orders/{public_id}/status          {to, from_status?, note?, reason?}
+    POST /orders/bulk-status                 {moves: [{public_id, from_status, to}]}
     POST /orders/{public_id}/payment         {status: "paid", note?}
 
 Answers are private (no-store), like the customer's own: they hold addresses.
@@ -23,6 +24,8 @@ from app.api.v1.endpoints.account.private import PrivateRoute
 from app.schemas.order import (
     AdminOrderList,
     AdminOrderRead,
+    BulkStatusChange,
+    BulkStatusResult,
     MarkPaid,
     OrderCounts,
     OrderDay,
@@ -93,6 +96,17 @@ def pick_list(db: DbSession):
     return picking.pick_list(db)
 
 
+@router.post("/bulk-status", response_model=BulkStatusResult)
+def change_many(data: BulkStatusChange, db: DbSession):
+    """
+    Several orders one step forward each, from the Orders screen's Select. Each
+    is moved or refused on its own (changed meanwhile, or not that next step);
+    the answer lists both.
+    """
+    cancelling.expire_stale(db)
+    return dashboard.change_many(db, [(m.public_id, m.from_status, m.to) for m in data.moves])
+
+
 def _order(db, public_id: str):
     cancelling.expire_stale(db)
     return queries.by_public_id(db, public_id)
@@ -110,7 +124,9 @@ def change_status(public_id: str, data: StatusChange, db: DbSession):
     may be skipped) or cancel it before delivery, with a reason (422
     reason_required without one). Anything else is 409 bad_transition.
     """
-    order = dashboard.change_status(db, _order(db, public_id), data.to, data.note, data.reason)
+    order = dashboard.change_status(
+        db, _order(db, public_id), data.to, data.note, data.reason, from_status=data.from_status
+    )
     return views.for_admin(db, order)
 
 

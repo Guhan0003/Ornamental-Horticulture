@@ -245,7 +245,8 @@ def test_the_button_walks_an_order_through_every_stage_one_at_a_time(shop, custo
     assert [(e["to_status"], e["actor"]) for e in now["events"]][-4:] == [
         ("confirmed", "admin"), ("packed", "admin"), ("shipped", "admin"), ("delivered", "admin"),
     ]
-    assert admin_move(shop, order["public_id"], "shipped").status_code == 409  # never backwards
+    assert now["shop_back"] == "shipped"
+    assert admin_move(shop, order["public_id"], "packed").status_code == 409  # back two steps: never
 
 
 # ---------------------------------------------------------------- refunds due

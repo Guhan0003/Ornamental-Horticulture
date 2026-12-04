@@ -34,6 +34,13 @@ export default function ConfirmDialog({ text, needsReason = false, busy = false,
         <p id="ord-confirm-detail" className="ord-modal__detail">
           {text.detail}
         </p>
+        {text.lines?.length > 0 && (
+          <ul className="ord-modal__lines">
+            {text.lines.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        )}
         {needsReason && (
           <label className="ord-modal__reason">
             <span>Reason (the customer sees it)</span>
