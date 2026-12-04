@@ -195,6 +195,10 @@ test('each app page is a route in App.jsx, with or without the slash the host ad
   }
 })
 
+test('checkout and the customer’s orders answer 200 as app pages, marked noindex', () => {
+  for (const route of ['checkout', 'orders']) assert.ok(APP_ROUTES.includes(route), route)
+})
+
 // Search Console, December 2026: one "Not found (404)", the old general snake plant.
 test('a plant that left the shop sends its old address on to its replacement', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'share-'))

@@ -5,6 +5,9 @@
  * local one. Set VITE_API_URL (frontend/.env.local, or the Amplify
  * environment variables) to point somewhere else.
  */
+
+import { invoiceName, saveResponse } from './download.js'
+
 const PRODUCTION_API = 'https://api.stomatalworld.app'
 const DEVELOPMENT_API = 'http://localhost:8000'
 
@@ -43,7 +46,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request(path, { auth = false, raw, ...options } = {}) {
+async function request(path, { auth = false, raw, file = false, ...options } = {}) {
   const headers = { ...options.headers }
 
   // A content type says what a request is sending, so only a request that sends
@@ -71,6 +74,7 @@ async function request(path, { auth = false, raw, ...options } = {}) {
     try {
       const body = await response.json()
       if (typeof body.detail === 'string') detail = body.detail
+      else if (typeof body.detail?.message === 'string') detail = body.detail.message
       // FastAPI validation errors arrive as a list of field problems
       else if (Array.isArray(body.detail)) {
         detail = body.detail
@@ -83,6 +87,8 @@ async function request(path, { auth = false, raw, ...options } = {}) {
     throw new ApiError(response.status, detail)
   }
 
+  // A file (an invoice): the response itself, to be saved.
+  if (file) return response
   return response.status === 204 ? null : response.json()
 }
 
@@ -340,6 +346,84 @@ export const saveSettings = (data) =>
 
 /** How often each plant has been looked at. Admin only. */
 export const listViewCounts = (days = 30) => request(`/views?days=${days}`, { auth: true })
+
+/**
+ * Which payment provider the shop is using, if checkout is on at all.
+ * No keys. A failure leaves the cart on WhatsApp.
+ */
+export const getPaymentConfig = () => request('/payments/config')
+
+/** Payments the shop has taken. Admin only, and only a list. */
+export const listPayments = () => request('/admin/payments', { auth: true })
+
+/** After-payment follow-ups that gave up (the "Order received" email, ...). Admin only. */
+export const listFailedPaymentTasks = () => request('/admin/payments/tasks?status=failed', { auth: true })
+
+/** Start a failed follow-up over; it runs straight away. */
+export const retryPaymentTask = (id) =>
+  request(`/admin/payments/tasks/${id}/retry`, { method: 'POST', auth: true })
+
+/* ---------------- the shop's orders ---------------- */
+
+const orderPath = (publicId) => `/orders/${encodeURIComponent(publicId)}`
+
+/**
+ * The shop's orders, newest first: { items, next_cursor }. `params` may hold
+ * status, q, day (an India date, YYYY-MM-DD), unseen, board, cursor and limit;
+ * empty ones are left out.
+ */
+export function listOrders(params = {}) {
+  const query = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== '' && value !== false) query.set(key, String(value))
+  }
+  const text = query.toString()
+  return request(`/orders${text ? `?${text}` : ''}`, { auth: true })
+}
+
+/** How many in each status, how many unseen, how many started today and not paid. */
+export const getOrderSummary = () => request('/orders/summary', { auth: true })
+
+/** Earlier India days with orders: [{ day, count }], newest first. */
+export function listOrderDays({ before, limit } = {}) {
+  const query = new URLSearchParams()
+  if (before) query.set('before', before)
+  if (limit) query.set('limit', String(limit))
+  const text = query.toString()
+  return request(`/orders/days${text ? `?${text}` : ''}`, { auth: true })
+}
+
+/** Every plant still to pack: { items, total_plants, total_orders }. */
+export const getPickList = () => request('/orders/picklist', { auth: true })
+
+/** One order, everything about it. */
+export const getOrder = (publicId) => request(orderPath(publicId), { auth: true })
+
+/** Move an order on, or cancel it (`to: 'cancelled'` with a reason). Returns it. */
+export const changeOrderStatus = (publicId, to, { note = '', reason = '', fromStatus = null } = {}) =>
+  request(`${orderPath(publicId)}/status`, {
+    method: 'POST',
+    // from_status: where the screen showed it. Moved since, and nothing is done (409 order_moved).
+    body: body({ to, note, reason, ...(fromStatus ? { from_status: fromStatus } : {}) }),
+    auth: true,
+  })
+
+/**
+ * Several orders, each one step forward: moves are [{ public_id, from_status, to }].
+ * Returns { moved: [public_id], refused: [{ public_id, number, message }] }.
+ */
+export const bulkOrderStatus = (moves) =>
+  request('/orders/bulk-status', { method: 'POST', body: body({ moves }), auth: true })
+
+/** Download an order's invoice (a PDF) and save it. Returns the file's name. */
+export async function downloadOrderInvoice(publicId, number = '') {
+  const response = await request(`${orderPath(publicId)}/invoice`, { auth: true, file: true })
+  return saveResponse(response, invoiceName(number))
+}
+
+/** The shop collected the money itself. Returns the order. */
+export const markOrderPaid = (publicId, note = '') =>
+  request(`${orderPath(publicId)}/payment`, { method: 'POST', body: body({ status: 'paid', note }), auth: true })
 
 /** Upload a photo; returns { url, placeholder, background, width, height, size_bytes }. */
 export function uploadImage(file) {

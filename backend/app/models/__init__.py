@@ -9,6 +9,16 @@ from app.models.customer import (
     UserSession,
 )
 from app.models.login_attempt import LoginAttempt
+from app.models.order import (
+    AfterPaymentTask,
+    Order,
+    OrderEvent,
+    OrderItem,
+    OrderNumberCounter,
+    Payment,
+    PaymentEvent,
+    PaymentRecord,
+)
 from app.models.plant import Plant, RetiredSlug
 from app.models.plant_tap import PlantTap
 from app.models.plant_variant import PlantVariant
@@ -17,10 +27,18 @@ from app.models.site_setting import SiteSetting
 
 __all__ = [
     "Address",
+    "AfterPaymentTask",
     "Cart",
     "CartItem",
     "LoginAttempt",
     "OtpChallenge",
+    "Order",
+    "OrderEvent",
+    "OrderItem",
+    "OrderNumberCounter",
+    "Payment",
+    "PaymentEvent",
+    "PaymentRecord",
     "Plant",
     "PlantTap",
     "PlantVariant",

@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.models.customer import Address, User, UserConsent, UserIdentity, UserSession
 from app.schemas.account_profile import ProfileUpdate
 from app.services.accounts import addresses, consent
+from app.services.orders import records as order_records
 
 
 def _now() -> datetime:
@@ -232,4 +233,5 @@ def export(db: Session, user: User) -> dict:
             }
             for session in sessions
         ],
+        "orders": order_records.export_for(db, user),
     }

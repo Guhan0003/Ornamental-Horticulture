@@ -23,6 +23,8 @@ const AccountRoutes = lazy(() => import('./account/AccountRoutes.jsx'))
 const LoginPage = lazy(() => import('./account/signin/LoginPage.jsx'))
 // Saved plants, for guests and customers alike, opened from the ♡ pill or the cart.
 const SavedPage = lazy(() => import('./cart/SavedPage.jsx'))
+// Checkout and the customer's orders.
+const OrdersRoutes = lazy(() => import('./orders/OrdersRoutes.jsx'))
 
 const accountFallback = <div className="account-loading">Loading…</div>
 
@@ -74,6 +76,24 @@ export default function App() {
           element={
             <Suspense fallback={accountFallback}>
               <AccountRoutes />
+            </Suspense>
+          }
+        />
+
+        {/* checkout and the customer's orders; reserved on the server too */}
+        <Route
+          path="/checkout"
+          element={
+            <Suspense fallback={accountFallback}>
+              <OrdersRoutes area="checkout" />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/orders/*"
+          element={
+            <Suspense fallback={accountFallback}>
+              <OrdersRoutes area="orders" />
             </Suspense>
           }
         />

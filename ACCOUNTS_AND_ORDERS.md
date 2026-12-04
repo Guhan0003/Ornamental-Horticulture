@@ -23,9 +23,11 @@ that ships *dark* behind a switch, so `main` can take it without the live shop c
 
 1. **Reading stays free.** Nobody is asked to sign in to look at a plant or build a cart.
    Sign-in is asked for at checkout, and for order history and addresses.
-2. **Unfinished modules ship dark.** Customer accounts are always on (no switch). Checkout
-   is behind `CHECKOUT_ENABLED` on the server, which decides whether its routes are
-   registered at all. Same rule as COMMERCE.md §4. The account code is still lazy-loaded,
+2. **Unfinished modules ship dark.** Customer accounts are always on. Ordering on the
+   site is `CHECKOUT_ENABLED` (default off: the cart offers WhatsApp only, and checkout
+   answers 503). How an order is paid for is `PAYMENT_PROVIDER`: `none` (paid on
+   confirmation), `payu` (what the shop uses), `razorpay` (built, unused) or `simulated`
+   (a test payment step, refused in production). The account code is still lazy-loaded,
    so a plant page's first load stays light.
 3. **The server decides the price.** The cart and checkout re-read prices and stock from
    the database. The baked catalogue and the phone's copy are only for display.
@@ -48,7 +50,7 @@ that ships *dark* behind a switch, so `main` can take it without the live shop c
 | Phone OTP | **WhatsApp authentication template** (Meta Cloud API) | about ₹0.12 per code | No DLT registration, the customer already talks to the shop there, and it costs about half as much as SMS. Needs Meta Business verification and an approved template. |
 | Phone OTP fallback | MSG91 SMS | about ₹0.18–0.25 per SMS + GST | Needs **TRAI DLT registration** (entity, sender ID, template) first: one to three weeks of paperwork. Firebase phone auth avoids DLT but costs about $0.07 per SMS in India, after 10 free a day. |
 | Local testing of all of it | `console` provider | **Free** | The code is printed in the backend terminal. Nothing needs signing up for before we start. |
-| Payments | Razorpay Standard Checkout | No setup fee; 2% + GST per payment | Test mode works without KYC. Live mode needs KYC plus live terms, privacy, refund and shipping pages, which the site already has. |
+| Payments | PayU hosted checkout. Razorpay Standard Checkout stays in the code, unused until `PAYMENT_PROVIDER=razorpay` | PayU’s own rate on the verified account | Switching provider is `PAYMENT_PROVIDER` (`none`, `payu`, `razorpay`). Default `none`, so the live shop keeps WhatsApp. |
 | Hosting | Amplify, Lightsail, RDS, S3 | the current AWS account | The shop, API, database and photos are already there. See [DEPLOY.md](DEPLOY.md). |
 
 Prices change; check the providers' own pages before budgeting:
@@ -88,7 +90,9 @@ the account page either way.
 
 **The shop's content security policy must allow Google's button:**
 `https://accounts.google.com/gsi/client` in `script-src`, `frame-src` and `style-src`.
-Razorpay later needs `https://checkout.razorpay.com` and `api.razorpay.com`.
+Razorpay, if it is switched on later, needs `https://checkout.razorpay.com` in `script-src`
+and `frame-src`, and `https://api.razorpay.com` in `connect-src`. PayU is a top-level
+form POST, so `form-action` allows `https://test.payu.in` and `https://secure.payu.in`.
 
 **Cart.** A guest's cart lives on the phone, exactly where My list lives now; My list
 *becomes* the cart (same store, same limits, same rules file). At sign-in the phone's
@@ -143,20 +147,178 @@ allowed moves are one table in code, tested; nothing jumps a status directly.
 the order with `channel = whatsapp` and status `pending_confirmation`, then open WhatsApp
 with the order number. The shop confirms it in the dashboard. That keeps the way the shop
 sells today, gives the customer a real order page from day one, and gives us real data
-before Razorpay is switched on.
+before a payment provider is switched on.
 
 ### Payments (module 4)
 
+PayU is the provider the shop uses. Razorpay Standard Checkout stays implemented
+in `app/services/providers/payments.py` and is unused until `PAYMENT_PROVIDER=razorpay`.
+Switching is that one setting, not a rewrite. A payment always belongs to an order:
+the customer places the order at checkout, then pays for it. `CHECKOUT_ENABLED` off
+(the default) keeps the cart on WhatsApp; the live shop takes payment only once it is
+on with `PAYMENT_PROVIDER=payu`, `PAYU_MODE=live` and PayU's production key and salt.
+
 | Table | Columns |
 |---|---|
-| `payments` | `id`, `order_id`, `provider`, `provider_order_id`, `provider_payment_id`, `amount_minor`, `currency`, `status` (`created` / `authorized` / `captured` / `failed` / `refunded`), `method` (UPI, card…), `error_code`, `created_at`, `updated_at` |
-| `payment_events` | `id`, `provider`, `event_id` (unique), `type`, `payload` (JSON), `received_at`, `processed_at` |
-| `refunds` | `id`, `payment_id`, `amount_minor`, `status`, `provider_refund_id`, `reason`, `created_by`, `created_at` |
+| `payments` | one row per attempt (migration 0011, with the orders): `id`, `order_id` (FK, cascade), `provider` (`payu` / `razorpay` / `simulated` / `manual`), `provider_order_id` (unique; PayU’s txnid, ours, `sw` + 20 hex, new for every attempt), `provider_payment_id` (PayU’s mihpayid, or Razorpay’s payment id), `amount_minor`, `currency`, `status` (`created` / `succeeded` / `failed`), `method`, `failure_reason`, `created_at`, `updated_at` |
+| `payment_events` | every provider message believed: webhooks (kept once by their event id), PayU's returns, and PayU's answers to our checks. `id`, `provider`, `event_id` (unique), `type` (e.g. `payu.return.captured`), `payload` (JSON, no card field or contact detail), `received_at`, `processed_at` |
+| `payment_records` | one per payment received, written once in the same transaction as the payment: who paid (`customer_name`, `customer_phone`, `customer_email`, `customer_user_id`), where it goes (recipient and the full address), what for (`items` with prices, `subtotal_minor`, `delivery_fee_minor`, `order_total_minor`, `item_count`), how much (`amount_minor`, `currency`, `provider_debited_minor`), how (`provider`, `provider_txn_id`, `provider_payment_id`, `bank_ref` (UTR), `method`, `bank_code`, `card_network`, `issuing_bank`, `gateway`, `provider_time`), when (`paid_at`, UTC), how we knew (`confirmed_via`: return / webhook / check / browser / test / shop), `order_status_before`, `refund_due`, and `provider_payload` (PayU's message, no card field or contact detail). Database triggers refuse any change to its money, ids, times or name and any delete; account deletion may only blank the phone, email, door, landmark and note. |
+| `after_payment_tasks` | the after-payment trigger: one row per thing a payment sets off (`trigger`: order_paid / paid_after_cancel / paid_twice / paid_by_hand; `action`: today only `email_order_received`), written with the payment, run until it succeeds (1, 2, 4 … minutes apart, 8 tries), then `failed` on the dashboard with a "Try again". `payment_id` + `action` unique, so nothing runs twice. |
+| `refunds` | later, with the refund work in M5. Not part of the provider. |
 
-Flow: the server creates a Razorpay order for the exact total, the browser opens
-Razorpay's own checkout (card and UPI details never reach our server), the browser
-reports success, the server **verifies the signature**, and the webhook confirms it again.
-Either one can confirm the order; the second one is a no-op.
+The money is guarded in the database itself, not only in code (CHECK constraints in
+0011): an order's total is subtotal + delivery, its subtotal and item count are above
+zero, a line is unit price × quantity at a price above zero, a payment is for more
+than zero, and every status column holds only its known values. What the database
+can't check row by row (the lines adding up to the subtotal) is checked in code
+(`orders/money.py`) when an order is placed, before it is sent to PayU, and when its
+payment is recorded. An order that doesn't add up is never sent to PayU; money that
+arrives for one is still recorded, and logged loudly.
+
+To make a payment set off something new (a WhatsApp to the shop, an SMS): write the
+action in `app/services/orders/after_payment.py`, add it to `ACTIONS`, and name it
+under its trigger in `TRIGGERS`. Nothing else changes.
+
+Money stays integer paise until the PayU boundary, where it becomes a two-decimal
+rupee string (`"100.00"`), never a float. Card, UPI and netbanking details never
+reach this server: PayU is a hosted form POST, Razorpay is Standard Checkout.
+
+Flow: the order is placed `awaiting_payment` at the price checkout showed. "Pay" opens
+a new attempt for the order's total and posts PayU's signed form; PayU posts the
+browser back to `/api/v1/payments/payu/return`, which redirects to the order's page,
+and PayU's webhook (`/api/v1/payments/payu/webhook`) reports the same result
+server to server. PayU’s reply is trusted only after the SHA-512 hash matches
+(`success` only then; a missing or wrong hash is not a success), and only for the
+amount we started. Every believed result goes through one function
+(`app/services/orders/payments.py: apply`), so the return and the webhook can both
+arrive and the order is paid once and emailed once. A payment that arrives after the
+order expired (30 minutes) is kept, the order stays cancelled, and its timeline says
+"Refund due". Razorpay’s browser signature and its webhook are both HMAC-SHA256, the
+webhook over the raw body. A webhook for the provider that is not selected is 404,
+and each webhook event is stored and processed once.
+
+When neither the return nor the webhook arrives (the customer closed PayU's page
+after paying, or lost signal), the server asks PayU itself: `verify_payment` on
+PayU's API, signed `sha512(key|verify_payment|txnid|salt)`
+(`check_with_provider`). It asks when the customer opens the order or presses Pay
+or Cancel on it, at most once every 15 seconds per attempt, and before an order
+that ran out of time is cancelled. Paid at PayU: the order is placed and paid
+through the same `apply`. A failure is written for the newest attempt only.
+While PayU can't be reached, or says a payment is still going through, an expired
+order waits up to 30 minutes more, then is cancelled anyway so its plants go back
+on sale; a payment that lands after that is still kept for a refund.
+
+### The Orders screen (`/admin/orders`)
+
+The shop's private page for its orders, behind the same admin login, one column so
+it reads on a phone. The bar shows "Orders 3": orders the shop hasn't noted yet.
+
+**Five stages, one button at a time.** Each stage is one stored status:
+
+| The screen says | Stored | Who | The button that gets it there |
+|---|---|---|---|
+| Paid | `placed` | the payment, by itself (or the shop's "Mark paid") | none |
+| Noted | `confirmed` | the shop, once it has seen the order | Noted |
+| At nursery | `packed` | the shop: the order's plants have reached the nursery | At nursery |
+| Out from nursery | `shipped` | the shop: on its way from the nursery to the door | Out from nursery |
+| Delivered | `delivered` | the shop | Delivered |
+
+The screen shows only the next button, never a jump, and each asks first in plain
+words ("Has SW-… reached the nursery?"). The mapping lives on the server only
+(`app/services/orders/views.py`: `STAGES`, `SHOP_NEXT`), so changing a step later is
+a server change. Every admin order, row and detail, carries `stage` (`awaiting` /
+`paid` / `noted` / `nursery` / `out` / `delivered` / `cancelled`), `shop_next`
+(`confirmed` / `packed` / `shipped` / `delivered` / null), `refund_due` and
+`paid_at`; `next_status` stays for older callers.
+`shop_next` is null while awaiting payment and once cancelled or delivered. A refund
+due doesn't stop it: an order paid twice is still a real order to send (and stays on
+the pick list); only its second payment goes back. `refund_due` is worked out, never
+stored: cancelled while paid, or any payment record with `refund_due`. It is a flag
+with a link to Payments; refunds themselves are not built yet. Each button asks first, and the status route
+refuses any other move (409) and writes the history with actor `admin`.
+
+**A step back, a stale screen, Select.** Each stage but Paid has "↩ Back to …" in the
+order's detail, asked first, to undo a press: one step back only (`shop_back`:
+`placed` / `confirmed` / `packed` / `shipped` / null), never before Paid. Going back
+clears the undone step's time (`shipped_at` after "Out from nursery", and so on),
+keeps the earlier ones, and writes a history line "Moved back a step."; back from
+Noted makes the order unseen again. Right after a single step forward the message
+offers Undo, which goes straight back without asking again. Every button sends
+`from_status`, the status its screen showed: if the order moved meanwhile (another
+phone), nothing is done (409 `order_moved`), so a stale Noted never becomes a step
+back. "Select" ticks orders on any list (or "Select all" for a list) and moves each
+one step forward from a bar at the bottom, asked first with a line per stage ("2
+orders · Noted → At nursery"). Each is moved or refused on its own, and the refused
+are listed with why.
+
+**What the customer sees.** The customer's tracker has four steps, like any shop's:
+Ordered, Shipped, Out for delivery, Delivered. Noted and At nursery are the shop's
+own business: until Out from nursery the order is simply "Ordered", and its
+`confirmed_at` / `packed_at` are sent as null. Out from nursery lights Shipped and
+Out for delivery together (the nursery takes it to the door itself); Delivered
+lights the last. The customer's history folds the shop's steps away, and a step
+the shop undid leaves no line (`views.customer_eyes`, `views.customer_events`, for the
+order page and the list).
+
+**The invoice.** A paid order (not cancelled) has a PDF invoice: "Download invoice"
+on the customer's order page and "Invoice" in the shop's order detail
+(`GET /api/v1/account/orders/{id}/invoice`, `GET /api/v1/orders/{id}/invoice`; 409
+`invoice_not_ready` before payment; orders carry `can_invoice`). It is one A4 page
+(more for a long order): the leaf logo, invoice no. `INV-` + the order number's
+date and serial, the invoice date (when paid, IST), the order's number and date,
+the shop's name, phone, email and website, Bill to and Ship to, each plant with
+its MRP when it was on offer, price, quantity and amount, then Items at MRP, Offer
+discount, Subtotal, Delivery (Free), Total, Paid and Balance due, and the payment:
+PayU and the method, the transaction id, PayU's payment id, the bank reference and
+when (or "Collected by the shop"). Every figure is the order's own, checked to add
+up first. It is drawn by `app/services/pdf.py`, a small PDF writer with no library
+to install, in the fonts every PDF reader has, so amounts read "Rs. 1,197.00".
+`INVOICE_ADDRESS` and `INVOICE_GSTIN` print the shop's address and GST number once
+set; nothing is printed until then.
+
+**Unseen is "not yet Noted".** An order is unseen while it is `placed`: paid (or to be
+paid to the shop) and not yet Noted. Pressing Noted moves it to `confirmed` and
+stamps `confirmed_at`, the time it was noted. Opening or reading an order doesn't
+count; only the shop saying so does. Nothing new is stored for this.
+
+**Days in India.** The list is read a day at a time in IST (UTC+05:30, no summer
+time): "Still unseen" (unseen orders from earlier days), "Today" (newest first), a
+quiet "2 started, not paid", then earlier days ("2 Dec · 4 orders") to open. The
+board leaves out orders awaiting payment and orders cancelled before they were ever
+paid for (cancelled with payment pending or failed); the search and status filters
+still find them. Earlier days are grouped by the date in the order number
+(SW-YYMMDD-NNNN), which `numbering.py` builds from the India date of `placed_at`, so
+no time-zone SQL is needed on SQLite or Postgres.
+
+**The page** polls every 15 seconds while open (the bar's count every minute and on
+each page change), and raises a notice for each new paid order ("New order · Priya
+Sharma · ₹928 · 2 plants"), a browser notification only once the shop has allowed
+them, and a two-note chime only with "Sound: on". Never for what was there when the
+page opened, never twice. Also: a search box (every status: the order number, with
+or without its dashes, or its id; the customer's or recipient's name, phone or
+email; or a plant in it), a
+folding "To pack" pick list, a packing slip to print (no prices or payment: the box
+may be a gift), and a WhatsApp button with a ready message for the stage, sent by the
+shop from WhatsApp itself. Never shown: row ids, card details, PayU's stored message,
+the email retry (that is the Payments page's).
+
+Routes added under `/api/v1/orders` (admin):
+
+- `GET ?day=YYYY-MM-DD&unseen=true&board=true` beside the existing `status`, `q`,
+  `cursor`, `limit`. Rows gain `lines` (every item's name, size, photo, quantity).
+- `GET /summary` gains `unseen` and `awaiting_today`.
+- `POST /{public_id}/status` takes `from_status` (optional): 409 `order_moved` if the
+  order is no longer there.
+- `POST /bulk-status` `{moves: [{public_id, from_status, to}]}` (1–100) →
+  `{moved: [public_id], refused: [{public_id, number, message}]}`: each the next step
+  forward only, never a jump, a step back or a cancel; saved together.
+- `GET /days?before=YYYY-MM-DD&limit=14` → `[{day, count}]`, earlier India days with
+  board orders, newest first.
+- `GET /picklist` → `{items: [{plant_name, variant_label, image_url, quantity,
+  orders}], total_plants, total_orders}`: plants in orders Paid or Noted (placed or
+  confirmed: not at the nursery yet), any day; a cancelled order never.
+- The detail's payments gain `bank_ref`, `confirmed_via`, `paid_at` and `refund_due`
+  from their payment record (never `provider_payload`).
 
 ### Shipping, returns, support (modules 5–7)
 
@@ -299,12 +461,20 @@ size picker reads `/plants/{slug}/variants` live and shows only for a plant with
 - [ ] `orders`, `order_items`, `order_events`, status table with tests
 - [ ] Checkout: address, review, place order (`channel = whatsapp`, D4), idempotency
 - [ ] `/orders` and order page with the status timeline; customer cancel before packing
-- [ ] Admin Orders tab
+- [x] Admin Orders screen (`/admin/orders`, see “The Orders screen” above)
 
 **M5 — Payments**
-- [ ] Razorpay test mode: create order, checkout, signature check, webhook, idempotent confirm
+- [x] PayU hosted checkout is the provider the shop will use; Razorpay Standard Checkout is implemented and left unused until `PAYMENT_PROVIDER=razorpay`
+- [x] The switches: `CHECKOUT_ENABLED` (default off, WhatsApp only) and `PAYMENT_PROVIDER` (`none` / `payu` / `razorpay`, `simulated` in development)
+- [x] Pay for an order on PayU: signed form, return, webhook, failure and retry, late payment kept for a refund; PayU hash (including `additionalCharges`) and the Razorpay signatures verified; idempotent
+- [x] Ask PayU how a payment ended (`verify_payment`) when the customer never came back: on opening the order, and before an expired order is cancelled
+- [x] A payment record for every payment received, written once and guarded by the database; every PayU message kept (no card or contact details)
+- [x] Money rules in the database (totals, lines, amounts, statuses) and in code before PayU is asked
+- [x] The after-payment trigger: tasks saved with the payment, retried until done, failed ones shown with "Try again"
+- [x] Dashboard Payments list (order, amount, status, method, PayU id, bank reference, refund due)
+- [x] Content security policy: Razorpay’s script and frame, PayU’s form POST
+- [ ] The API on HTTPS before live keys
 - [ ] Stock reservations and the expiry cron; refunds from the dashboard
-- [ ] Content security policy for Razorpay; the API on HTTPS before live keys
 
 **M6 — Shipping, cancellation, returns**
 - [ ] Shipments with tracking, courier integration

@@ -25,6 +25,9 @@ PHONE_OTP_PROVIDER_KEYS = {
     "whatsapp": ("WHATSAPP_PHONE_NUMBER_ID", "WHATSAPP_ACCESS_TOKEN", "WHATSAPP_OTP_TEMPLATE"),
     "msg91": ("MSG91_AUTH_KEY", "MSG91_OTP_TEMPLATE_ID"),
 }
+# Chosen one at a time. PayU does not need Razorpay's secrets, or the reverse:
+# the validator below only asks for the keys of the provider that was named.
+PAYU_KEYS = ("PAYU_MERCHANT_KEY", "PAYU_SALT")
 RAZORPAY_KEYS = ("RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET")
 
 
@@ -114,13 +117,17 @@ class Settings(BaseSettings):
     MEDIA_URL: str = "/media"
 
     # --- Customer accounts, cart and orders (ACCOUNTS_AND_ORDERS.md) ---------
-    # Customer accounts are always on. Checkout is not built yet, so it keeps
-    # its own switch: off means its routes are not registered at all, the rule
-    # COMMERCE.md §4 set for prices: gate the API, not just the button.
-    CHECKOUT_ENABLED: bool = False
+    # Customer accounts are always on; there is no switch. Ordering on the site
+    # is CHECKOUT_ENABLED's to say, and what an order does about money is
+    # PAYMENT_PROVIDER's, both below.
 
     # Where the shop itself answers, for links in emails and OAuth origins.
     PUBLIC_SITE_URL: str = "http://localhost:5173"
+    # Where this API itself answers on the internet, e.g. https://api.stomatalworld.app.
+    # PayU posts the customer's browser back to it. Empty means the address the
+    # request came in on, which is right locally and behind a proxy that passes
+    # X-Forwarded-Proto; set it in production so it never depends on that.
+    PUBLIC_API_URL: str = ""
 
     # A short access token, renewed from a long refresh session that is stored
     # hashed in the database, so a lost phone can be signed out from elsewhere.
@@ -162,12 +169,38 @@ class Settings(BaseSettings):
     MSG91_AUTH_KEY: str = ""
     MSG91_OTP_TEMPLATE_ID: str = ""
 
-    # "none" is allowed even with checkout on: orders are then handed to
-    # WhatsApp and paid for there (decision D4).
-    PAYMENT_PROVIDER: Literal["none", "razorpay"] = "none"
+    # Ordering on the site. Off (the default) means the cart only sends orders
+    # on WhatsApp: the checkout, order and payment routes are not registered at
+    # all, and the shop hides "Order here". On, a signed-in customer with a
+    # verified mobile can place an order, paid as PAYMENT_PROVIDER says.
+    CHECKOUT_ENABLED: bool = False
+
+    # How an order is paid for. Naming one is the whole switch; the other
+    # providers' secrets are not required, and are not read.
+    #   none       no online payment: an order is placed with its payment "due",
+    #              and the shop confirms it and collects the money, as it does on
+    #              WhatsApp today (decision D4). Never marked paid by itself.
+    #   simulated  a pretend payment step with "Pay (test)" and "Fail (test)", so
+    #              the whole flow can be tried without a gateway. No money moves.
+    #              Development and staging only: refused in production.
+    #   payu       PayU's hosted page. The one the shop uses.
+    #   razorpay   Razorpay Standard Checkout. Built, kept beside PayU, unused.
+    PAYMENT_PROVIDER: Literal["none", "simulated", "payu", "razorpay"] = "none"
+    PAYU_MERCHANT_KEY: str = ""
+    PAYU_SALT: str = ""
+    # test talks to https://test.payu.in and moves no live money. live talks
+    # to https://secure.payu.in. The default is test so a copied example
+    # cannot point at the live gateway by accident; production refuses that
+    # combination below.
+    PAYU_MODE: Literal["test", "live"] = "test"
     RAZORPAY_KEY_ID: str = ""
     RAZORPAY_KEY_SECRET: str = ""
     RAZORPAY_WEBHOOK_SECRET: str = ""
+
+    # Printed on every invoice when set, and left off when empty: the shop's
+    # postal address (lines separated by \n) and its GST number. Never made up.
+    INVOICE_ADDRESS: str = ""
+    INVOICE_GSTIN: str = ""
 
     @property
     def is_production(self) -> bool:
@@ -254,14 +287,67 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
-    def _require_razorpay_keys(self) -> "Settings":
+    def _require_payment_provider(self) -> "Settings":
         """
-        Razorpay chosen without its keys would fail at the first payment, or
-        worse, be unable to check that a webhook really came from Razorpay.
-        Refused wherever it is chosen, development included.
+        The provider that was named has to be able to take a payment, and to
+        check that a reply really came from it. Checked wherever it is chosen,
+        development included, so the first customer is not the one who finds
+        out a key is missing.
+
+        The gateway has to match the machine. A production shop must not
+        silently charge PayU's test gateway, and a dev machine must not move
+        live money. The same split applies to Razorpay's key prefix. The
+        provider that was not chosen is not looked at, so its secrets can
+        stay empty.
         """
-        if self.PAYMENT_PROVIDER == "razorpay":
-            self._require_keys("PAYMENT_PROVIDER", RAZORPAY_KEYS)
+        # "simulated" needs no keys; its own validator keeps it out of production.
+        if self.PAYMENT_PROVIDER in ("none", "simulated"):
+            return self
+
+        if self.PAYMENT_PROVIDER == "payu":
+            self._require_keys("PAYMENT_PROVIDER", PAYU_KEYS)
+            if self.is_production and self.PAYU_MODE == "test":
+                raise ValueError(
+                    "PAYMENT_PROVIDER is 'payu' with PAYU_MODE=test, but ENVIRONMENT "
+                    "is production. A live shop must not send customers to PayU's test "
+                    "gateway. Set PAYU_MODE=live, or stay on PAYMENT_PROVIDER=none."
+                )
+            if self.ENVIRONMENT.lower() == "development" and self.PAYU_MODE == "live":
+                raise ValueError(
+                    "PAYMENT_PROVIDER is 'payu' with PAYU_MODE=live, but ENVIRONMENT "
+                    "is development. Live money must not move from a dev machine. "
+                    "Set PAYU_MODE=test, or stay on PAYMENT_PROVIDER=none."
+                )
+            return self
+
+        self._require_keys("PAYMENT_PROVIDER", RAZORPAY_KEYS)
+        key_id = self.RAZORPAY_KEY_ID
+        if self.ENVIRONMENT.lower() == "development" and not key_id.startswith("rzp_test_"):
+            raise ValueError(
+                "RAZORPAY_KEY_ID in development must start with rzp_test_. "
+                "A live key (rzp_live_) is refused here so a dev machine cannot "
+                "take live money."
+            )
+        if self.is_production and not key_id.startswith("rzp_live_"):
+            raise ValueError(
+                "RAZORPAY_KEY_ID in production must start with rzp_live_. "
+                "A test key (rzp_test_) is refused so the live shop does not "
+                "silently use Razorpay's test gateway."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _refuse_simulated_payments_in_production(self) -> "Settings":
+        """
+        A simulated payment marks an order paid when nobody has paid. Harmless on a
+        test shop; in production it would hand plants away, so it never starts there.
+        """
+        if self.is_production and self.PAYMENT_PROVIDER == "simulated":
+            raise ValueError(
+                "PAYMENT_PROVIDER is 'simulated', which marks orders paid without any "
+                "money moving. It is for development and staging only; use 'none' "
+                "(pay on confirmation) or 'razorpay' in production."
+            )
         return self
 
     def _require_keys(self, choice: str, keys: tuple[str, ...]) -> None:

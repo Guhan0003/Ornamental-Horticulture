@@ -45,8 +45,19 @@ RAZORPAY = {
     "RAZORPAY_WEBHOOK_SECRET": "whsec_example",
 }
 
+RAZORPAY_LIVE = {**RAZORPAY, "RAZORPAY_KEY_ID": "rzp_live_example"}
+
+PAYU = {
+    "PAYMENT_PROVIDER": "payu",
+    "PAYU_MERCHANT_KEY": "merchant-key",
+    "PAYU_SALT": "salt-value",
+    "PAYU_MODE": "test",
+}
+
+PAYU_LIVE = {**PAYU, "PAYU_MODE": "live"}
+
 NEW_KEYS = [
-    "CHECKOUT_ENABLED", "PUBLIC_SITE_URL",
+    "PUBLIC_SITE_URL",
     "CUSTOMER_ACCESS_TOKEN_MINUTES", "CUSTOMER_SESSION_DAYS", "GOOGLE_CLIENT_ID",
     "OTP_LENGTH", "OTP_TTL_MINUTES", "OTP_MAX_ATTEMPTS", "OTP_RESEND_SECONDS",
     "OTP_HASH_KEY", "EMAIL_PROVIDER", "EMAIL_FROM", "RESEND_API_KEY", "AWS_REGION",
@@ -54,6 +65,7 @@ NEW_KEYS = [
     "WHATSAPP_PHONE_NUMBER_ID", "WHATSAPP_ACCESS_TOKEN", "WHATSAPP_OTP_TEMPLATE",
     "WHATSAPP_OTP_LANGUAGE",
     "MSG91_AUTH_KEY", "MSG91_OTP_TEMPLATE_ID", "PAYMENT_PROVIDER",
+    "PAYU_MERCHANT_KEY", "PAYU_SALT", "PAYU_MODE",
     "RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET",
 ]
 
@@ -72,8 +84,11 @@ def build(base=None, **overrides):
 # --- Defaults -----------------------------------------------------------------
 
 
-def test_checkout_is_off_by_default():
-    assert build().CHECKOUT_ENABLED is False
+def test_checkout_is_off_unless_switched_on():
+    """Off, the shop takes orders on WhatsApp only; PAYMENT_PROVIDER says how site orders are paid."""
+    settings = build()
+    assert settings.CHECKOUT_ENABLED is False
+    assert settings.PAYMENT_PROVIDER == "none"
 
 
 def test_providers_default_to_the_free_stand_ins():
@@ -117,16 +132,21 @@ def test_production_refuses_a_missing_google_client_id():
         build(PRODUCTION, GOOGLE_CLIENT_ID="")
 
 
-def test_checkout_may_be_switched_on_alone():
-    """Accounts are always there, so checkout needs no other switch."""
-    assert build(CHECKOUT_ENABLED=True).CHECKOUT_ENABLED
-    assert build(PRODUCTION, CHECKOUT_ENABLED=True).CHECKOUT_ENABLED
+def test_orders_without_online_payment_are_allowed_in_production():
+    """Paid on confirmation, as on WhatsApp today (decision D4)."""
+    settings = build(PRODUCTION, PAYMENT_PROVIDER="none")
+    assert settings.PAYMENT_PROVIDER == "none"
 
 
-def test_checkout_without_payments_is_allowed():
-    """Orders handed to WhatsApp before payments exist (decision D4)."""
-    settings = build(PRODUCTION, CHECKOUT_ENABLED=True, PAYMENT_PROVIDER="none")
-    assert settings.CHECKOUT_ENABLED
+def test_simulated_payments_are_allowed_outside_production():
+    assert build(PAYMENT_PROVIDER="simulated").PAYMENT_PROVIDER == "simulated"
+    assert build(ENVIRONMENT="staging", PAYMENT_PROVIDER="simulated").PAYMENT_PROVIDER == "simulated"
+
+
+def test_production_refuses_simulated_payments():
+    """A simulated payment marks an order paid with no money moving."""
+    with pytest.raises(ValueError, match="simulated"):
+        build(PRODUCTION, PAYMENT_PROVIDER="simulated")
 
 
 def test_production_refuses_a_missing_otp_key():
@@ -219,8 +239,65 @@ def test_razorpay_needs_all_three_keys(base, missing):
 
 
 def test_production_checkout_with_razorpay_and_its_keys_starts():
-    settings = build(PRODUCTION, CHECKOUT_ENABLED=True, **RAZORPAY)
+    settings = build(PRODUCTION, CHECKOUT_ENABLED=True, **RAZORPAY_LIVE)
     assert settings.PAYMENT_PROVIDER == "razorpay"
+    assert settings.PAYU_MERCHANT_KEY == ""
+
+
+def test_development_checkout_with_payu_and_its_keys_starts():
+    """PayU does not need Razorpay's secrets."""
+    settings = build(CHECKOUT_ENABLED=True, **PAYU)
+    assert settings.PAYMENT_PROVIDER == "payu"
+    assert settings.PAYU_MODE == "test"
+    assert settings.RAZORPAY_KEY_ID == ""
+
+
+def test_production_payu_live_does_not_need_razorpay():
+    settings = build(PRODUCTION, CHECKOUT_ENABLED=True, **PAYU_LIVE)
+    assert settings.PAYMENT_PROVIDER == "payu"
+    assert settings.PAYU_MODE == "live"
+    assert settings.RAZORPAY_KEY_SECRET == ""
+
+
+def test_razorpay_does_not_need_payu():
+    settings = build(**RAZORPAY)
+    assert settings.PAYU_MERCHANT_KEY == ""
+    assert settings.PAYU_SALT == ""
+
+
+@pytest.mark.parametrize("base", [{}, PRODUCTION], ids=["development", "production"])
+@pytest.mark.parametrize("missing", ["PAYU_MERCHANT_KEY", "PAYU_SALT"])
+def test_payu_needs_its_key_and_salt(base, missing):
+    mode = "live" if base else "test"
+    with pytest.raises(ValueError, match=missing):
+        build(base, **{**PAYU, "PAYU_MODE": mode, missing: ""})
+
+
+def test_production_refuses_payu_test_mode():
+    with pytest.raises(ValueError, match="PAYU_MODE=test"):
+        build(PRODUCTION, **PAYU)
+
+
+def test_development_refuses_payu_live_mode():
+    with pytest.raises(ValueError, match="PAYU_MODE=live"):
+        build(**PAYU_LIVE)
+
+
+def test_development_refuses_a_live_razorpay_key():
+    with pytest.raises(ValueError, match="rzp_test_"):
+        build(**{**RAZORPAY, "RAZORPAY_KEY_ID": "rzp_live_example"})
+
+
+def test_production_refuses_a_test_razorpay_key():
+    with pytest.raises(ValueError, match="rzp_live_"):
+        build(PRODUCTION, **RAZORPAY)
+
+
+def test_none_needs_no_payment_keys():
+    settings = build(PRODUCTION, CHECKOUT_ENABLED=True)
+    assert settings.PAYMENT_PROVIDER == "none"
+    assert settings.PAYU_MERCHANT_KEY == ""
+    assert settings.RAZORPAY_KEY_ID == ""
 
 
 # --- Names and numbers -------------------------------------------------------
@@ -232,6 +309,7 @@ def test_production_checkout_with_razorpay_and_its_keys_starts():
         ("EMAIL_PROVIDER", "mailchimp"),
         ("PHONE_OTP_PROVIDER", "twilio"),
         ("PAYMENT_PROVIDER", "stripe"),
+        ("PAYU_MODE", "sandbox"),
     ],
 )
 def test_unknown_provider_names_are_refused(key, value):

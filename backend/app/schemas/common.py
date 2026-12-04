@@ -29,6 +29,9 @@ RESERVED_SLUGS = frozenset(
         "cart",
         "checkout",
         "orders",
+        # Kept free for the shop's own payment pages (a PayU return lands on
+        # /orders/<id> today).
+        "payment",
         # The plants a shopper saved for later, signed in or not.
         "saved",
     }

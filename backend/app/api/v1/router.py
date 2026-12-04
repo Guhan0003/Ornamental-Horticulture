@@ -4,6 +4,8 @@ from app.api.v1.endpoints import (
     account,
     auth,
     media,
+    orders,
+    payments,
     plant_variants,
     plants,
     settings,
@@ -23,9 +25,17 @@ def build_api_router() -> APIRouter:
     api_router.include_router(auth.router, prefix="/auth", tags=["auth"])
     api_router.include_router(media.router, prefix="/media", tags=["media"])
     api_router.include_router(views.router, prefix="/views", tags=["views"])
+    api_router.include_router(orders.router, prefix="/orders", tags=["orders"])
 
     # Customers.
     api_router.include_router(account.router, prefix="/account")
+    # The cart reads /payments/config to know whether to offer "Order here"
+    # (CHECKOUT_ENABLED). PayU's return and webhook stay registered either way,
+    # so a payment made just before ordering was switched off is still counted.
+    api_router.include_router(payments.public_router, prefix="/payments", tags=["payments"])
+    api_router.include_router(
+        payments.admin_router, prefix="/admin/payments", tags=["admin: payments"]
+    )
     # A plant's sizes: read by the cart, set from the dashboard.
     api_router.include_router(
         plant_variants.router, prefix="/plants", tags=["plants: sizes"]

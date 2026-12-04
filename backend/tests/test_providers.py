@@ -26,8 +26,11 @@ from app.services.providers.email import (
 from app.services.providers.errors import DeliveryFailed
 from app.services.providers.payments import (
     NoPaymentProvider,
+    PayUPaymentProvider,
+    PaymentCustomer,
     PaymentProvider,
     PaymentsNotEnabled,
+    RazorpayPaymentProvider,
 )
 from app.services.providers.phone_otp import (
     WHATSAPP_API_VERSION,
@@ -69,6 +72,8 @@ def test_stand_ins_honour_their_interfaces():
     assert issubclass(ConsoleEmailSender, EmailSender)
     assert issubclass(ConsolePhoneOtpSender, PhoneOtpSender)
     assert issubclass(NoPaymentProvider, PaymentProvider)
+    assert issubclass(PayUPaymentProvider, PaymentProvider)
+    assert issubclass(RazorpayPaymentProvider, PaymentProvider)
 
 
 def test_factories_read_the_app_settings_when_given_none(monkeypatch):
@@ -92,15 +97,22 @@ def test_ses_says_what_it_is_waiting_for():
         get_email_sender(development(EMAIL_PROVIDER="ses"))
 
 
-def test_razorpay_says_when_it_arrives():
-    config = development(
+def test_payu_and_razorpay_are_handed_out_when_configured():
+    """Switching provider is the factory's job. Neither call leaves the machine."""
+    payu = development(
+        PAYMENT_PROVIDER="payu",
+        PAYU_MERCHANT_KEY="merchant-key",
+        PAYU_SALT="salt-value",
+        PAYU_MODE="test",
+    )
+    razorpay = development(
         PAYMENT_PROVIDER="razorpay",
         RAZORPAY_KEY_ID="rzp_test_example",
-        RAZORPAY_KEY_SECRET="secret",
-        RAZORPAY_WEBHOOK_SECRET="whsec",
+        RAZORPAY_KEY_SECRET="secret_example",
+        RAZORPAY_WEBHOOK_SECRET="whsec_example",
     )
-    with pytest.raises(NotImplementedError, match="M5"):
-        get_payment_provider(config)
+    assert isinstance(get_payment_provider(payu), PayUPaymentProvider)
+    assert isinstance(get_payment_provider(razorpay), RazorpayPaymentProvider)
 
 
 # --- Console senders print the code -----------------------------------------
@@ -154,18 +166,24 @@ def test_console_phone_otp_is_never_handed_out_in_production():
 # --- No payments -------------------------------------------------------------
 
 
+CUSTOMER = PaymentCustomer(first_name="Asha", email="asha@example.com", phone="9876543210")
+
+
 @pytest.mark.parametrize(
     "call",
     [
-        lambda p: p.create_order(150000, "INR", "SW-0001"),
-        lambda p: p.verify_payment_signature("order_x", "pay_x", "sig"),
-        lambda p: p.verify_webhook_signature(b"{}", "sig"),
+        lambda p: p.start(150000, "INR", "SW-0001", CUSTOMER),
+        lambda p: p.verify_return({}),
+        lambda p: p.verify_webhook(b"{}", "sig"),
     ],
-    ids=["create_order", "verify_payment_signature", "verify_webhook_signature"],
+    ids=["start", "verify_return", "verify_webhook"],
 )
 def test_no_payment_provider_refuses_everything(call):
-    with pytest.raises(PaymentsNotEnabled, match="Payments are not switched on"):
+    with pytest.raises(PaymentsNotEnabled, match="Payments are not switched on") as caught:
         call(NoPaymentProvider())
+    message = str(caught.value)
+    assert "payu" in message
+    assert "razorpay" in message
 
 
 # --- The real senders --------------------------------------------------------
@@ -437,3 +455,69 @@ def test_real_senders_are_handed_out_in_production():
     )
     assert isinstance(get_email_sender(config), ResendEmailSender)
     assert isinstance(get_phone_otp_sender(config), Msg91OtpSender)
+
+
+# --- Simulated payments ------------------------------------------------------
+
+
+def test_simulated_is_built_outside_production():
+    from app.services.providers.payments import SimulatedPaymentProvider
+
+    assert isinstance(
+        get_payment_provider(development(PAYMENT_PROVIDER="simulated")), SimulatedPaymentProvider
+    )
+
+
+def test_simulated_opens_an_attempt_and_believes_only_its_own_signature():
+    from app.services.providers.payments import (
+        PaymentCustomer,
+        PaymentRejected,
+        SimulatedPaymentProvider,
+    )
+
+    provider = SimulatedPaymentProvider("k" * 40)
+    customer = PaymentCustomer(first_name="Asha", email="a@example.com", phone="9876543210")
+    started = provider.start(39900, "INR", "sw0123456789abcdef0123", customer)
+    assert (started.provider, started.order_id, started.amount_minor) == (
+        "simulated",
+        "sw0123456789abcdef0123",
+        39900,
+    )
+
+    payment_id = provider.new_payment_id()
+    fields = {
+        "receipt": "sw0123456789abcdef0123",
+        "payment_id": payment_id,
+        "status": "success",
+        "signature": provider.sign("sw0123456789abcdef0123", payment_id, "success"),
+    }
+    verified = provider.verify_return(fields)
+    assert (verified.outcome, verified.receipt, verified.provider_payment_id) == (
+        "captured",
+        "sw0123456789abcdef0123",
+        payment_id,
+    )
+
+    # A success signature does not sign a failure, or another payment, or
+    # another key's success.
+    for forged in (
+        {**fields, "signature": "forged"},
+        {**fields, "status": "failure"},
+        {**fields, "payment_id": "sim_pay_other"},
+    ):
+        with pytest.raises(PaymentRejected):
+            provider.verify_return(forged)
+    with pytest.raises(PaymentRejected):
+        SimulatedPaymentProvider("j" * 40).verify_return(fields)
+    with pytest.raises(PaymentRejected):
+        provider.verify_webhook(b"{}", "anything")
+
+
+def test_simulated_refuses_a_payment_of_nothing():
+    from app.services.providers.payments import SimulatedPaymentProvider
+
+    from app.services.providers.payments import PaymentCustomer, PaymentProviderError
+
+    customer = PaymentCustomer(first_name="Asha", email="a@example.com", phone="9876543210")
+    with pytest.raises(PaymentProviderError):
+        SimulatedPaymentProvider("k" * 40).start(0, "INR", "sw0123456789abcdef0123", customer)

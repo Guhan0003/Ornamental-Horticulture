@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { getProfile, listAddresses, signOut } from '../accountApi.js'
 import { displayName, signedInAs } from '../model/profile.js'
 import { AccountPage, LoadError, Section, Skeleton } from './parts/Layout.jsx'
@@ -38,6 +39,11 @@ export default function AccountOverview() {
       {p && (
         <>
           <Checklist profile={p} />
+          <Section title="Your orders" description="What you’ve ordered here, where it has got to, and paying for it.">
+            <Link className="acct-button acct-button--quiet" to="/orders">
+              My orders
+            </Link>
+          </Section>
           {p.consent_required && (
             <ConsentNotice
               onAccepted={(state) => profile.setData((current) => ({ ...current, consent_required: state.consent_required }))}

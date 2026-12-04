@@ -1,0 +1,467 @@
+/* Checkout and the customer's orders (orders/). Loaded with them, beside
+   account.css, whose page frame, sections, buttons and fields they use. Only
+   what those don't have is here. Phone first, 360px wide and up. */
+
+/* ---------------- the plants ---------------- */
+
+.ord-lines {
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ord-line {
+  display: grid;
+  grid-template-columns: 3.25rem minmax(0, 1fr) auto;
+  gap: 0.75rem;
+  align-items: start;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.ord-line:first-child {
+  border-top: 0;
+}
+
+.ord-line__thumb {
+  display: block;
+  width: 3.25rem;
+  height: 3.25rem;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--acct-shade);
+}
+
+.ord-line__thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ord-line__info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+  line-height: 1.4;
+}
+
+.ord-line__name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.ord-line__size,
+.ord-line__meta {
+  font-size: 0.88rem;
+  color: var(--ink-dim);
+}
+
+.ord-line__problem {
+  margin-top: 0.2rem;
+  font-size: 0.86rem;
+  color: var(--acct-danger);
+}
+
+.ord-line.has-problem .ord-line__total {
+  color: var(--ink-dim);
+}
+
+.ord-line__total {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* ---------------- totals ---------------- */
+
+.ord-totals {
+  margin: 0.5rem 0 0;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--line);
+}
+
+.ord-totals__row {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.25rem 0;
+}
+
+.ord-totals__row dt {
+  color: var(--ink-dim);
+}
+
+.ord-totals__row dd {
+  margin: 0;
+  text-align: right;
+}
+
+.ord-totals__total {
+  margin-top: 0.25rem;
+  font-family: 'Fraunces', Georgia, 'Times New Roman', serif;
+  font-size: 1.2rem;
+}
+
+.ord-totals__total dt {
+  color: var(--ink);
+}
+
+/* ---------------- checkout ---------------- */
+
+.ord-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.ord-addresses {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.ord-address {
+  display: flex;
+  gap: 0.75rem;
+  align-items: flex-start;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--acct-radius);
+  background: var(--bg-2);
+  cursor: pointer;
+}
+
+.ord-address.is-chosen {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.ord-address input {
+  flex: none;
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0.15rem 0 0;
+  accent-color: var(--accent);
+}
+
+.ord-address:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.ord-address__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.ord-address__name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 600;
+}
+
+.ord-address__line {
+  font-size: 0.92rem;
+  color: var(--ink-dim);
+}
+
+.ord-inline-form {
+  margin-top: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--acct-radius);
+  background: var(--bg-2);
+}
+
+.ord-note {
+  margin-top: 1.25rem;
+}
+
+.ord-note__input {
+  min-height: 5rem;
+  resize: vertical;
+}
+
+.ord-place {
+  margin-top: 2rem;
+}
+
+.ord-place__button {
+  width: 100%;
+  min-height: 3.2rem;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.ord-place__left,
+.ord-place__hint {
+  margin: 0.6rem 0;
+  text-align: center;
+}
+
+.ord-alert {
+  margin: 0 0 1rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--acct-danger);
+  border-radius: var(--acct-radius);
+  background: color-mix(in srgb, var(--acct-danger) 6%, var(--bg-2));
+  line-height: 1.5;
+}
+
+.ord-alert p {
+  margin: 0;
+}
+
+.ord-alert ul {
+  margin: 0.4rem 0 0;
+  padding-left: 1.2rem;
+}
+
+.ord-alert:focus {
+  outline: none;
+}
+
+/* ---------------- the test payment ---------------- */
+
+.ord-test-banner {
+  margin: 0 0 1.5rem;
+  padding: 1rem;
+  border: 2px dashed #9a5b00;
+  border-radius: var(--acct-radius);
+  background: repeating-linear-gradient(-45deg, #fff4d6, #fff4d6 12px, #ffeab3 12px, #ffeab3 24px);
+  color: #4a2c00;
+  line-height: 1.5;
+}
+
+.ord-test-banner strong {
+  display: block;
+  font-size: 1.05rem;
+  letter-spacing: 0.02em;
+}
+
+.ord-amount {
+  margin: 0.25rem 0;
+  font-family: 'Fraunces', Georgia, 'Times New Roman', serif;
+  font-size: 2.2rem;
+}
+
+.ord-pay-actions .acct-button {
+  flex: 1 1 10rem;
+  min-height: 3.2rem;
+}
+
+/* ---------------- an order ---------------- */
+
+.ord-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin: 0 0 1rem;
+  padding: 0.85rem 1rem;
+  border-radius: var(--acct-radius);
+  background: var(--acct-tint);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.ord-banner p {
+  margin: 0;
+}
+
+.ord-banner .acct-notice__close {
+  position: static;
+}
+
+.ord-headline {
+  margin: 0;
+  line-height: 1.6;
+}
+
+.ord-status {
+  display: inline-flex;
+  padding: 0.1rem 0.6rem;
+  border-radius: 999px;
+  background: var(--acct-shade);
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ord-status--placed,
+.ord-status--confirmed,
+.ord-status--packed,
+.ord-status--shipped,
+.ord-status--delivered {
+  background: var(--acct-tint);
+  color: var(--accent);
+}
+
+.ord-status--cancelled {
+  color: var(--ink-dim);
+}
+
+.ord-status--awaiting_payment {
+  background: #fff1cc;
+  color: #6b4500;
+}
+
+.ord-steps {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.25rem;
+  margin: 1.75rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ord-step {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+  text-align: center;
+  font-size: 0.78rem;
+  color: var(--ink-dim);
+}
+
+.ord-step__dot {
+  width: 0.9rem;
+  height: 0.9rem;
+  border: 2px solid var(--line);
+  border-radius: 50%;
+  background: var(--bg-2);
+}
+
+.ord-step.is-done {
+  color: var(--ink);
+}
+
+.ord-step.is-done .ord-step__dot {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.ord-step.is-current .ord-step__label {
+  font-weight: 700;
+}
+
+.ord-step__when {
+  font-size: 0.7rem;
+  color: var(--ink-dim);
+}
+
+.ord-payment {
+  margin: 0.75rem 0 0;
+}
+
+.ord-address-block {
+  margin-top: 0.5rem;
+}
+
+.ord-history {
+  margin: 0.5rem 0 0;
+  padding: 0 0 0 1rem;
+  border-left: 2px solid var(--line);
+  list-style: none;
+}
+
+.ord-history li {
+  display: flex;
+  flex-direction: column;
+  padding: 0.4rem 0;
+}
+
+.ord-history__what {
+  font-weight: 600;
+}
+
+.ord-history__when,
+.ord-history__note {
+  font-size: 0.86rem;
+  color: var(--ink-dim);
+}
+
+.ord-help {
+  margin: 2rem 0 0;
+}
+
+.ord-help a {
+  color: var(--accent);
+  text-underline-offset: 0.18em;
+}
+
+/* ---------------- the list ---------------- */
+
+.ord-list {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ord-row {
+  display: grid;
+  grid-template-columns: 3.25rem minmax(0, 1fr) auto;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--acct-radius);
+  background: var(--bg-2);
+  color: inherit;
+  text-decoration: none;
+}
+
+.ord-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .ord-row:hover {
+    border-color: var(--accent);
+  }
+}
+
+.ord-row__info,
+.ord-row__side {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.ord-row__side {
+  align-items: flex-end;
+}
+
+.ord-row__number {
+  font-weight: 600;
+}
+
+.ord-row__items {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ord-row__when,
+.ord-row__payment {
+  font-size: 0.82rem;
+  color: var(--ink-dim);
+}
+
+.ord-row__total {
+  font-weight: 600;
+}

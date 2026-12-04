@@ -25,9 +25,10 @@ import { STATES, UNION_TERRITORIES } from '../../model/states.js'
  * circles don't follow state borders exactly.
  *
  * `onSubmit(draft)` saves; if it throws, its message is shown at the top and
- * everything typed stays.
+ * everything typed stays. Cancel is a link to `cancelTo`, or, inside another
+ * page (checkout adds an address in place), a button that calls `onCancel`.
  */
-export default function AddressForm({ initial, submitLabel, savingLabel = 'Saving…', cancelTo, onSubmit }) {
+export default function AddressForm({ initial, submitLabel, savingLabel = 'Saving…', cancelTo, onCancel = null, onSubmit }) {
   const base = useId()
   const id = (field) => `${base}-${field}`
   const errorBoxRef = useRef(null)
@@ -328,9 +329,15 @@ export default function AddressForm({ initial, submitLabel, savingLabel = 'Savin
         <button type="submit" className="acct-button acct-button--primary" disabled={saving}>
           {saving ? savingLabel : submitLabel}
         </button>
-        <Link className="acct-button acct-button--quiet" to={cancelTo}>
-          Cancel
-        </Link>
+        {onCancel ? (
+          <button type="button" className="acct-button acct-button--quiet" onClick={onCancel} disabled={saving}>
+            Cancel
+          </button>
+        ) : (
+          <Link className="acct-button acct-button--quiet" to={cancelTo}>
+            Cancel
+          </Link>
+        )}
       </div>
     </form>
   )
