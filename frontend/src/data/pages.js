@@ -346,7 +346,7 @@ export const INFO_PAGES = {
       {
         heading: 'Asking us about any of this',
         paragraphs: [
-          'Write to stomatalworldd@gmail.com, which is also in the footer of every page. A question about your own details will be answered by a person, not a form.',
+          'Write to contact@stomatalworld.app, which is also in the footer of every page. A question about your own details will be answered by a person, not a form.',
           'If this policy changes in a way that matters, we will say so on this page and, if you have an account, by email.',
         ],
       },

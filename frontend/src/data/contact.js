@@ -29,7 +29,7 @@ export const contact = {
   // Pre-filled message when someone opens WhatsApp.
   whatsappMessage: 'Hi! I saw your plants at StomatalWorld and have a question.',
 
-  email: 'stomatalworldd@gmail.com',
+  email: 'contact@stomatalworld.app',
 
   // The handle only, without @ or the full link.
   instagram: 'stomatalworld',
