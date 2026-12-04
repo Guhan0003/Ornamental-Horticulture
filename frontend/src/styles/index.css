@@ -281,7 +281,8 @@ button.status {
 
 /* ---------- home: the shop ---------- */
 
-/* The home page is a shop that scrolls, not one card centred on the screen. */
+/* The home page is a shop that scrolls, not one card centred on the screen.
+   The mark and the account control are fixed, so the first words start below them. */
 .page--home {
   justify-content: flex-start;
   gap: 1rem;
@@ -478,6 +479,53 @@ button.status {
   display: none;
 }
 
+/* Sits just above the chips. Once it passes under the glass bar, the row is stuck. */
+.shop__jump-sentinel {
+  height: 1px;
+  margin-bottom: -1px;
+}
+
+/* The search takes the left of the stuck row. The slot opens so the names
+   slide across, in time with the icon travelling down from the bar. */
+.shop__jump-slot {
+  display: grid;
+  grid-template-columns: 0fr;
+  transition: grid-template-columns 0.56s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.shop__jump.is-stuck .shop__jump-slot {
+  grid-template-columns: 2.6rem;
+}
+
+.shop__jump.is-stuck .shop__jump-slot.is-open {
+  grid-template-columns: min(12.2rem, 52vw);
+}
+
+.shop__jump-slot-inner {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.shop.is-filters-stuck .shop__bar .shop__search-open {
+  opacity: 0;
+  transition: opacity 0.28s ease;
+}
+
+.shop__jump-search,
+.shop__search--stuck {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  flex: none;
+  background: var(--bg);
+}
+
+.shop__search--stuck {
+  width: min(11.5rem, 48vw);
+  height: 2.1rem;
+  box-shadow: 0.6rem 0 0.6rem var(--bg);
+}
+
 .shop__chip {
   flex: none;
   padding: 0.35rem 0.8rem;
@@ -561,7 +609,7 @@ button.status {
 
 /* ---------------- a shelf: one family of plants under its own heading ------- */
 
-/* Room for the sticky jump row, so a family's heading is not hidden under it. */
+/* Room for the mark and the sticky jump row, so a family's heading clears both. */
 .shelf {
   scroll-margin-top: 8.6rem;
 }

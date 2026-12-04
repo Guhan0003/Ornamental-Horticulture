@@ -1,13 +1,13 @@
 {
   "slug": "pothos-combo",
   "common_name": "Pothos Combo",
-  "scientific_name": "Epipremnum aureum (Neon, Jade, Marble Queen, N'Joy and Manjula)",
+  "scientific_name": "Epipremnum aureum (Marble Queen, Golden, Jade and N'Joy)",
   "price_minor": 99900,
   "price_note": "with decor pots",
   "availability": "in_stock",
   "image": {
     "file": "pothos-combo.webp",
-    "alt": "A set of pothos in white pots with the Stomatal World name on them: lime-yellow Neon, dark green Jade, and cream-and-green Marble Queen, N'Joy and Manjula"
+    "alt": "Four pothos in white pots: Marble Queen marbled cream and green, Golden splashed yellow and green, glossy dark green Jade, and N'Joy in bold cream and green patches"
   },
   "profile": {
     "environment": "Indoor & outdoor",
@@ -40,7 +40,7 @@
       "note": "Group the pots near a bright window for a mixed display"
     }
   },
-  "snap": "A set of pothos in five looks: glowing lime Neon, glossy green Jade, marbled Marble Queen, compact N'Joy and swirled Manjula. All are easy trailing vines that forgive a missed watering, so they suit beginners and look good grouped together. All are toxic to cats and dogs if chewed.",
+  "snap": "A set of four pothos: marbled Marble Queen, yellow-splashed Golden, glossy green Jade and compact N'Joy. All are easy trailing vines that forgive a missed watering, so they suit beginners and look good grouped together. All are toxic to cats and dogs if chewed.",
   "deep_dive": [
     {
       "icon": "origin",
@@ -50,12 +50,12 @@
     {
       "icon": "water",
       "title": "Key Care Rule",
-      "body": "Water when the top 3–5 cm of soil is dry, and never leave the pots standing in water. They droop when thirsty and perk up soon after a drink. Yellow, mushy leaves mean too much water. Give them bright indirect light. Jade copes with dim rooms and Neon only darkens, but Marble Queen, N'Joy and Manjula fade towards green. Direct sun scorches all of them."
+      "body": "Water when the top 3–5 cm of soil is dry, and never leave the pots standing in water. They droop when thirsty and perk up soon after a drink. Yellow, mushy leaves mean too much water. Give them bright indirect light. Jade copes with dim rooms, but Marble Queen, Golden and N'Joy fade towards green. Direct sun scorches all of them."
     },
     {
       "icon": "sparkle",
       "title": "Special Feature",
-      "body": "Five looks in one set. Neon glows lime-yellow. Jade is deep, glossy green. Marble Queen is streaked with cream-white. N'Joy has small leaves with bold white and green patches. Manjula has broad, wavy leaves swirled with cream, white and green. They are happy in the same light and the same watering routine, so they make a bright mixed display on a shelf or in a hanging group."
+      "body": "Four looks in one set. Marble Queen is streaked with cream-white. Golden has green leaves splashed with yellow. Jade is deep, glossy green. N'Joy has small leaves with bold white and green patches. They are happy in the same light and the same watering routine, so they make a bright mixed display on a shelf or in a hanging group."
     }
   ]
 }

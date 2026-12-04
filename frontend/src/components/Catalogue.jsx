@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { imageSrc } from '../lib/api.js'
 import {
@@ -57,6 +57,11 @@ export default function Catalogue({ plants, failed, onRetry }) {
   const [order, setOrder] = useState(rememberedOrder)
   const [searching, setSearching] = useState(false)
   const [query, setQuery] = useState('')
+  const [stuck, setStuck] = useState(false)
+  const sentinelRef = useRef(null)
+  const barSearchRef = useRef(null)
+  const jumpSearchRef = useRef(null)
+  const jumped = useRef(false)
   const found = useMemo(() => matching(plants ?? [], query), [plants, query])
   const sorted = useMemo(() => sortPlants(found, order), [found, order])
   const grouped = order === 'type'
@@ -100,6 +105,63 @@ export default function Catalogue({ plants, failed, onRetry }) {
     setQuery('')
   }
 
+  // The chip row sticks under the glass bar. Once the marker above it has
+  // passed that line, the search moves into the row and the chips shift right.
+  useEffect(() => {
+    const node = sentinelRef.current
+    if (!node) return undefined
+    const observer = new IntersectionObserver(
+      ([entry]) => setStuck(!entry.isIntersecting),
+      { rootMargin: '-83px 0px 0px 0px', threshold: 0 },
+    )
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [grouped, sections.length])
+
+  // The search travels from beside the sort menu into the chip row, and back.
+  useLayoutEffect(() => {
+    if (!jumped.current) {
+      jumped.current = true
+      return
+    }
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (reduced) return
+    const fromEl = stuck ? barSearchRef.current : jumpSearchRef.current
+    const toEl = stuck ? jumpSearchRef.current : barSearchRef.current
+    if (!fromEl || !toEl) return
+    const from = fromEl.getBoundingClientRect()
+    const row = toEl.closest('.shop__jump')
+    const rowBox = row ? row.getBoundingClientRect() : toEl.getBoundingClientRect()
+    const toTop = row ? rowBox.top + (rowBox.height - from.height) / 2 : toEl.getBoundingClientRect().top
+    const toLeft = row ? rowBox.left + parseFloat(getComputedStyle(row).paddingLeft) : toEl.getBoundingClientRect().left
+    const startTop = toTop + Math.max(from.top - toTop, -84)
+    const ghost = fromEl.cloneNode(true)
+    ghost.setAttribute('aria-hidden', 'true')
+    ghost.style.position = 'fixed'
+    ghost.style.left = `${from.left}px`
+    ghost.style.top = `${startTop}px`
+    ghost.style.width = `${from.width}px`
+    ghost.style.height = `${from.height}px`
+    ghost.style.margin = '0'
+    ghost.style.zIndex = '45'
+    ghost.style.pointerEvents = 'none'
+    document.body.appendChild(ghost)
+    toEl.style.opacity = '0'
+    const motion = ghost.animate(
+      [
+        { transform: 'translate(0, 0)' },
+        { transform: `translate(${toLeft - from.left}px, ${toTop - startTop}px)` },
+      ],
+      { duration: 560, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' },
+    )
+    const finish = () => {
+      ghost.remove()
+      toEl.style.opacity = ''
+    }
+    motion.onfinish = finish
+    motion.oncancel = finish
+  }, [stuck])
+
   const jumpTo = (name) => {
     const shelf = document.getElementById(headingId(name))?.closest('.shelf')
     if (!shelf) return
@@ -108,7 +170,7 @@ export default function Catalogue({ plants, failed, onRetry }) {
   }
 
   return (
-    <section className="shop" aria-labelledby="shop-title">
+    <section className={`shop${stuck ? ' is-filters-stuck' : ''}`} aria-labelledby="shop-title">
       {/* Not shown, but it names the section for screen readers. */}
       <h2 id="shop-title" className="visually-hidden">
         Our plants
@@ -147,6 +209,7 @@ export default function Catalogue({ plants, failed, onRetry }) {
           ) : (
             <>
               <button
+                ref={barSearchRef}
                 type="button"
                 className="shop__search-open"
                 aria-label="Search plants"
@@ -173,21 +236,68 @@ export default function Catalogue({ plants, failed, onRetry }) {
         </div>
       )}
 
-      {/* While a search is open the families shown are only the matching ones, so
-          the jump row steps aside until it is closed. */}
-      {grouped && !searching && sections.length > 1 && (
-        <nav className="shop__jump" aria-label="Jump to a plant family">
-          {sections.map((section) => (
-            <button
-              key={section.name}
-              type="button"
-              className="shop__chip"
-              onClick={() => jumpTo(section.name)}
-            >
-              {section.name}
-            </button>
-          ))}
-        </nav>
+      {/* While a search is open up here, the families step aside. Once the row
+          has stuck, the search lives in that row instead, and the chips stay. */}
+      {grouped && sections.length > 1 && (
+        <>
+          <div ref={sentinelRef} className="shop__jump-sentinel" aria-hidden="true" />
+          {(!searching || stuck) && (
+            <nav className={`shop__jump${stuck ? ' is-stuck' : ''}`} aria-label="Jump to a plant family">
+              <div className={`shop__jump-slot${searching ? ' is-open' : ''}`}>
+                <div className="shop__jump-slot-inner">
+                  {searching ? (
+                    <div className="shop__search shop__search--stuck">
+                      <svg className="shop__search-icon" viewBox="0 0 24 24" aria-hidden="true">
+                        <circle cx="11" cy="11" r="6.5" />
+                        <path d="m16 16 4.5 4.5" />
+                      </svg>
+                      <input
+                        type="search"
+                        placeholder="Search"
+                        aria-label="Search plants"
+                        autoComplete="off"
+                        spellCheck="false"
+                        value={query}
+                        onChange={(event) => setQuery(event.target.value)}
+                        onKeyDown={(event) => event.key === 'Escape' && closeSearch()}
+                      />
+                      <button type="button" className="shop__search-close" aria-label="Close search" onClick={closeSearch}>
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M6 6l12 12M18 6 6 18" />
+                        </svg>
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      ref={jumpSearchRef}
+                      type="button"
+                      className="shop__search-open shop__jump-search"
+                      aria-label="Search plants"
+                      tabIndex={stuck ? 0 : -1}
+                      aria-hidden={stuck ? undefined : true}
+                      onClick={() => setSearching(true)}
+                    >
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <circle cx="11" cy="11" r="6.5" />
+                        <path d="m16 16 4.5 4.5" />
+                      </svg>
+                    </button>
+                  )}
+                </div>
+              </div>
+              {sections.map((section) => (
+                <button
+                  key={section.name}
+                  type="button"
+                  className="shop__chip"
+                  onClick={() => jumpTo(section.name)}
+                >
+                  {section.name}
+                </button>
+              ))}
+            </nav>
+          )}
+        </>
       )}
 
       {failed ? (
