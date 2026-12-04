@@ -260,6 +260,22 @@ lights the last. The customer's history folds the shop's steps away, and a step
 the shop undid leaves no line (`views.customer_eyes`, `views.customer_events`, for the
 order page and the list).
 
+**The invoice.** A paid order (not cancelled) has a PDF invoice: "Download invoice"
+on the customer's order page and "Invoice" in the shop's order detail
+(`GET /api/v1/account/orders/{id}/invoice`, `GET /api/v1/orders/{id}/invoice`; 409
+`invoice_not_ready` before payment; orders carry `can_invoice`). It is one A4 page
+(more for a long order): the leaf logo, invoice no. `INV-` + the order number's
+date and serial, the invoice date (when paid, IST), the order's number and date,
+the shop's name, phone, email and website, Bill to and Ship to, each plant with
+its MRP when it was on offer, price, quantity and amount, then Items at MRP, Offer
+discount, Subtotal, Delivery (Free), Total, Paid and Balance due, and the payment:
+PayU and the method, the transaction id, PayU's payment id, the bank reference and
+when (or "Collected by the shop"). Every figure is the order's own, checked to add
+up first. It is drawn by `app/services/pdf.py`, a small PDF writer with no library
+to install, in the fonts every PDF reader has, so amounts read "Rs. 1,197.00".
+`INVOICE_ADDRESS` and `INVOICE_GSTIN` print the shop's address and GST number once
+set; nothing is printed until then.
+
 **Unseen is "not yet Noted".** An order is unseen while it is `placed`: paid (or to be
 paid to the shop) and not yet Noted. Pressing Noted moves it to `confirmed` and
 stamps `confirmed_at`, the time it was noted. Opening or reading an order doesn't
@@ -278,7 +294,9 @@ no time-zone SQL is needed on SQLite or Postgres.
 each page change), and raises a notice for each new paid order ("New order · Priya
 Sharma · ₹928 · 2 plants"), a browser notification only once the shop has allowed
 them, and a two-note chime only with "Sound: on". Never for what was there when the
-page opened, never twice. Also: a search box (number, name, phone; every status), a
+page opened, never twice. Also: a search box (every status: the order number, with
+or without its dashes, or its id; the customer's or recipient's name, phone or
+email; or a plant in it), a
 folding "To pack" pick list, a packing slip to print (no prices or payment: the box
 may be a gift), and a WhatsApp button with a ready message for the stage, sent by the
 shop from WhatsApp itself. Never shown: row ids, card details, PayU's stored message,

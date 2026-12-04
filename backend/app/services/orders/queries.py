@@ -23,7 +23,7 @@ from sqlalchemy import and_, func, not_, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.customer import User
-from app.models.order import Order
+from app.models.order import Order, OrderItem
 from app.services.orders import cancelling, numbering, seen, views
 from app.services.orders import statuses as s
 
@@ -125,15 +125,33 @@ def on_board():
 
 
 def _search(query, q: str):
-    """The order number, the customer's or recipient's name, or their phone."""
+    """
+    Anything the shop might remember an order by: its number (with or without the
+    dashes, "261203 0001" too) or its id from a link, who ordered it or who it goes
+    to (name, phone, email), or a plant in it ("lily").
+    """
     q = q.strip()
     if not q:
         return query
     matches = [
         Order.number.icontains(q, autoescape=True),
+        Order.public_id == q,
         Order.contact_name.icontains(q, autoescape=True),
         Order.recipient_name.icontains(q, autoescape=True),
+        Order.contact_email.icontains(q, autoescape=True),
+        Order.id.in_(
+            select(OrderItem.order_id).where(
+                or_(
+                    OrderItem.plant_name.icontains(q, autoescape=True),
+                    OrderItem.scientific_name.icontains(q, autoescape=True),
+                )
+            )
+        ),
     ]
+    # The number typed without its dashes, or with spaces: "SW 261203 0001".
+    compact = re.sub(r"[\s-]", "", q)
+    if len(compact) >= 4 and re.search(r"\d", compact):
+        matches.append(func.replace(Order.number, "-", "").icontains(compact, autoescape=True))
     digits = re.sub(r"\D", "", q)
     if len(digits) >= 3:
         # "98765 43210", "+91 98765-43210" and "43210" all find +919876543210.

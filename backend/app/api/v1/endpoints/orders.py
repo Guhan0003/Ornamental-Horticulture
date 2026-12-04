@@ -8,6 +8,7 @@ The shop's orders, under /api/v1/orders. Every route needs the admin login.
     GET  /orders/days?before=&limit=         earlier India days with orders, and how many
     GET  /orders/picklist                    every plant still to pack, added up
     GET  /orders/{public_id}                 everything, timeline and payments too
+    GET  /orders/{public_id}/invoice         the customer's invoice, a PDF, once paid
     POST /orders/{public_id}/status          {to, from_status?, note?, reason?}
     POST /orders/bulk-status                 {moves: [{public_id, from_status, to}]}
     POST /orders/{public_id}/payment         {status: "paid", note?}
@@ -17,7 +18,7 @@ Answers are private (no-store), like the customer's own: they hold addresses.
 
 from datetime import date
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 
 from app.api.deps import DbSession, get_current_admin
 from app.api.v1.endpoints.account.private import PrivateRoute
@@ -33,7 +34,7 @@ from app.schemas.order import (
     PickList,
     StatusChange,
 )
-from app.services.orders import cancelling, dashboard, payments, picking, queries, views
+from app.services.orders import cancelling, dashboard, invoice, payments, picking, queries, views
 
 router = APIRouter(route_class=PrivateRoute, dependencies=[Depends(get_current_admin)])
 
@@ -115,6 +116,12 @@ def _order(db, public_id: str):
 @router.get("/{public_id}", response_model=AdminOrderRead)
 def read_order(public_id: str, db: DbSession):
     return views.for_admin(db, _order(db, public_id))
+
+
+@router.get("/{public_id}/invoice", response_class=Response)
+def download_invoice(public_id: str, db: DbSession):
+    """The same invoice the customer downloads. 409 invoice_not_ready until paid."""
+    return invoice.pdf_response(db, _order(db, public_id))
 
 
 @router.post("/{public_id}/status", response_model=AdminOrderRead)

@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.models.order import Order, OrderEvent, OrderItem, Payment, PaymentRecord
 from app.services.orders import statuses as s
+from app.services.orders.invoice import can_invoice
 
 ADDRESS_FIELDS = (
     "recipient_name",
@@ -281,6 +282,7 @@ def for_customer(db: Session, order: Order) -> dict:
         "events": customer_events(events_of(db, order)),
         "can_cancel": customer_can_cancel(order),
         "can_pay": can_pay(order),
+        "can_invoice": can_invoice(order),
     }
 
 
@@ -339,6 +341,7 @@ def for_admin(db: Session, order: Order) -> dict:
         "next_status": next_status(order),
         "can_cancel": order.status not in s.FINAL,
         "can_mark_paid": order.payment_status == s.DUE and order.status != s.CANCELLED,
+        "can_invoice": can_invoice(order),
     }
 
 

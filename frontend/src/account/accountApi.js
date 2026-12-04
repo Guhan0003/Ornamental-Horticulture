@@ -15,6 +15,7 @@
  * detail when it was an object, so the extra fields some refusals carry (the
  * fresh preview with `price_changed`, the lines with `cart_problems`) can be read.
  */
+import { invoiceName, saveResponse } from '../lib/download.js'
 import { ApiError, BASE_URL } from '../lib/api.js'
 import {
   getAccessToken,
@@ -382,6 +383,15 @@ export const confirmRazorpayPayment = (publicId, fields) =>
 /** The test payment page's buttons: `outcome` is 'success' or 'failure'. Resolves the order. */
 export const simulatePayment = (publicId, paymentId, outcome) =>
   authed(`${order(publicId)}/pay/simulate`, { method: 'POST', body: { payment_id: paymentId, outcome } })
+
+/**
+ * Download the order's invoice (a PDF) and save it. Returns the file's name.
+ * 409 invoice_not_ready until the order is paid.
+ */
+export async function downloadInvoice(publicId, number = '') {
+  const response = await authed(`${order(publicId)}/invoice`, { raw: true })
+  return saveResponse(response, invoiceName(number))
+}
 
 export const cancelOrder = (publicId, reason = '') =>
   authed(`${order(publicId)}/cancel`, { method: 'POST', body: { reason } })

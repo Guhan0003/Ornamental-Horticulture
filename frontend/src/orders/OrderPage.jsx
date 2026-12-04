@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useState } from 'react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
-import { cancelOrder, getOrder } from '../account/accountApi.js'
+import { cancelOrder, downloadInvoice, getOrder } from '../account/accountApi.js'
 import { formatPhone } from '../account/model/address.js'
 import ConfirmDialog from '../account/pages/parts/ConfirmDialog.jsx'
 import { AccountPage, LoadError, Section, Skeleton } from '../account/pages/parts/Layout.jsx'
@@ -89,8 +89,9 @@ export default function OrderPage() {
       </p>
       {o.status === 'cancelled' && o.cancel_reason && <p className="acct-hint">Reason: {o.cancel_reason}</p>}
 
-      {(o.can_pay || o.can_cancel) && (
+      {(o.can_pay || o.can_cancel || o.can_invoice) && (
         <div className="acct-actions">
+          {o.can_invoice && <InvoiceButton order={o} />}
           {o.can_pay && (
             <Link className="acct-button acct-button--primary" to={`/orders/${o.public_id}/pay`}>
               Pay now
@@ -108,7 +109,14 @@ export default function OrderPage() {
 
       <Section title="Plants">
         <Lines lines={o.items} currency={o.currency} />
-        <Totals subtotal={o.subtotal_minor} delivery={o.delivery_fee_minor} total={o.total_minor} currency={o.currency} />
+        <Totals
+          subtotal={o.subtotal_minor}
+          delivery={o.delivery_fee_minor}
+          total={o.total_minor}
+          currency={o.currency}
+          // Paid, or paying online: nothing more to add for delivery, so none is free.
+          freeDelivery={o.payment_status !== 'due'}
+        />
         <p className="ord-payment">
           Payment: <strong>{orderPaymentWords(o)}</strong>
           {o.paid_at && ` · ${formatIST(o.paid_at)}`}
@@ -161,6 +169,41 @@ export default function OrderPage() {
         />
       )}
     </AccountPage>
+  )
+}
+
+/**
+ * "Download invoice": the PDF of a paid order, saved with its own name. While
+ * it is being made the button says so; a failure is said beside it.
+ */
+function InvoiceButton({ order }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function download() {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      await downloadInvoice(order.public_id, order.number)
+    } catch (err) {
+      setError(err.message || 'The invoice could not be downloaded. Please try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <>
+      <button type="button" className="acct-button acct-button--primary" onClick={download} disabled={busy}>
+        {busy ? 'Preparing…' : 'Download invoice'}
+      </button>
+      {error && (
+        <p className="acct-field-error ord-invoice-error" role="alert">
+          {error}
+        </p>
+      )}
+    </>
   )
 }
 

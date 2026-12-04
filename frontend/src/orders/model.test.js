@@ -18,6 +18,7 @@ import {
   parseServerTime,
   paymentWords,
   placeRefusal,
+  orderHeadline,
   progressSteps,
   secondsUntil,
   statusWords,
@@ -257,4 +258,11 @@ test('the lines whose price changed', () => {
   const before = { lines: [{ variant_id: 1, unit_price_minor: 100 }, { variant_id: 2, unit_price_minor: 200 }] }
   const after = { lines: [{ variant_id: 1, unit_price_minor: 100 }, { variant_id: 2, unit_price_minor: 250 }] }
   assert.deepEqual(changedPrices(before, after).map((line) => line.variant_id), [2])
+})
+
+test('the line under the heading follows where the order is', () => {
+  assert.equal(orderHeadline({ status: 'placed', payment_status: 'paid' }), 'We’ve got your order and are getting your plants ready.')
+  assert.equal(orderHeadline({ status: 'shipped', payment_status: 'paid' }), 'Your plants are on their way to you.')
+  assert.equal(orderHeadline({ status: 'delivered', payment_status: 'paid' }), 'Delivered. Enjoy your plants!')
+  assert.equal(orderHeadline({ status: 'cancelled', payment_status: 'refunded' }), 'This order was cancelled.')
 })

@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { downloadOrderInvoice } from '../../lib/api.js'
 import {
   ACTOR_LABEL,
   STAGE_LABEL,
@@ -50,6 +51,18 @@ function Row({ label, children }) {
  */
 export default function OrderDetail({ order, error, message, onUndo, onBack, onAsk }) {
   const back = useRef(null)
+  const [invoice, setInvoice] = useState({ busy: false, error: '' })
+
+  async function downloadInvoice() {
+    if (invoice.busy) return
+    setInvoice({ busy: true, error: '' })
+    try {
+      await downloadOrderInvoice(order.public_id, order.number)
+      setInvoice({ busy: false, error: '' })
+    } catch (err) {
+      setInvoice({ busy: false, error: err.message || 'The invoice could not be downloaded.' })
+    }
+  }
 
   useEffect(() => {
     back.current?.focus()
@@ -111,7 +124,17 @@ export default function OrderDetail({ order, error, message, onUndo, onBack, onA
             <a className="btn btn--ghost btn--small" href={`/admin/orders/${encodeURIComponent(order.public_id)}/slip`} target="_blank" rel="noopener">
               Print slip
             </a>
+            {order.can_invoice && (
+              <button type="button" className="btn btn--ghost btn--small" onClick={downloadInvoice} disabled={invoice.busy}>
+                {invoice.busy ? 'Preparing…' : 'Invoice'}
+              </button>
+            )}
           </div>
+          {invoice.error && (
+            <p className="form__error" role="alert">
+              {invoice.error}
+            </p>
+          )}
         </section>
 
         <section className="ord-section" aria-labelledby="ord-contact">

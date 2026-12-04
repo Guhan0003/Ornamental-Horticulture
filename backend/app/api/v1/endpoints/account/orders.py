@@ -5,6 +5,7 @@ Checkout and the customer's orders, under /api/v1/account.
     POST /orders                           place it (201; 200 for the same attempt again)
     GET  /orders                           theirs, newest first
     GET  /orders/{public_id}               one, with its timeline
+    GET  /orders/{public_id}/invoice       its invoice, a PDF, once paid
     POST /orders/{public_id}/pay           start paying: PayU's signed form, or a test attempt
     POST /orders/{public_id}/pay/simulate  the test payment page's buttons (development)
     POST /orders/{public_id}/pay/razorpay  Razorpay's "paid" message (built, unused)
@@ -31,7 +32,7 @@ from app.schemas.order import (
     PaymentStart,
 )
 from app.schemas.payment import RazorpayConfirm
-from app.services.orders import cancelling, checkout, payments, queries, views
+from app.services.orders import cancelling, checkout, invoice, payments, queries, views
 
 checkout_router = APIRouter(route_class=PrivateRoute)
 router = APIRouter(route_class=PrivateRoute)
@@ -95,6 +96,15 @@ def _own(db, user, public_id: str):
 def read_order(public_id: str, db: DbSession, user: CurrentCustomer):
     """One of their orders. Anyone else's is 404."""
     return views.for_customer(db, _own(db, user, public_id))
+
+
+@router.get("/{public_id}/invoice", response_class=Response)
+def download_invoice(public_id: str, db: DbSession, user: CurrentCustomer):
+    """
+    The invoice of one of their orders, as a PDF to keep. 409 invoice_not_ready
+    until it is paid, and for a cancelled one. Anyone else's is 404.
+    """
+    return invoice.pdf_response(db, queries.own(db, user, public_id))
 
 
 @router.post("/{public_id}/pay", response_model=PaymentStart, response_model_exclude_none=True)

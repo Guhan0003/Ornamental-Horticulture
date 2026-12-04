@@ -258,8 +258,9 @@ export function orderHeadline(order) {
     return order.payment_status === 'failed' ? 'The payment didn’t go through. You can try again.' : 'Waiting for your payment.'
   }
   if (order.status === 'delivered') return 'Delivered. Enjoy your plants!'
+  if (order.status === 'shipped') return 'Your plants are on their way to you.'
   if (order.payment_status === 'due') return 'We’ll confirm your order and the delivery charges, then collect the payment.'
-  return 'We’ve got your order and will keep you posted.'
+  return 'We’ve got your order and are getting your plants ready.'
 }
 
 /**

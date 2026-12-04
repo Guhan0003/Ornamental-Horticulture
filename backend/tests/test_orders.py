@@ -957,6 +957,13 @@ def test_the_dashboard_lists_filters_searches_and_pages(shop, customer):
     assert numbers(q=a1["number"][-4:]) == [a1["number"]]
     assert numbers(q="nobody") == []
     assert numbers(q="100%") == []
+    # ...and by a plant in it, the email, the number without its dashes, or its id.
+    assert numbers(q="zz pl") == [r1["number"]]
+    assert numbers(q="PEACE") == [a2["number"], a1["number"]]
+    assert numbers(q="ravi@example") == [r1["number"]]
+    assert numbers(q=r1["number"].replace("-", " ")) == [r1["number"]]
+    assert numbers(q=r1["number"].replace("SW-", "").replace("-", "")) == [r1["number"]]
+    assert numbers(q=r1["public_id"]) == [r1["number"]]
 
     row = shop.client.get(ADMIN, headers=shop.admin, params={"q": "ravi"}).json()["items"][0]
     assert (row["contact_name"], row["contact_phone"], row["city"], row["total_minor"], row["item_count"], row["status"]) == (

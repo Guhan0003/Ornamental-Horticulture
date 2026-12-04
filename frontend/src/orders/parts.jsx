@@ -38,8 +38,11 @@ export function Lines({ lines, currency = 'INR' }) {
   )
 }
 
-/** Subtotal, delivery and total. Delivery is confirmed with the order, not charged here. */
-export function Totals({ subtotal, delivery = 0, total, currency = 'INR' }) {
+/**
+ * Subtotal, delivery and total. Delivery is confirmed with the order, not charged
+ * here; once nothing more is to be added (`freeDelivery`), none is "Free".
+ */
+export function Totals({ subtotal, delivery = 0, total, currency = 'INR', freeDelivery = false }) {
   return (
     <dl className="ord-totals">
       <div className="ord-totals__row">
@@ -48,7 +51,7 @@ export function Totals({ subtotal, delivery = 0, total, currency = 'INR' }) {
       </div>
       <div className="ord-totals__row">
         <dt>Delivery</dt>
-        <dd>{delivery ? money(delivery, currency) : 'Confirmed with your order'}</dd>
+        <dd>{delivery ? money(delivery, currency) : freeDelivery ? 'Free' : 'Confirmed with your order'}</dd>
       </div>
       <div className="ord-totals__row ord-totals__total">
         <dt>Total</dt>

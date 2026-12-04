@@ -197,6 +197,11 @@ class Settings(BaseSettings):
     RAZORPAY_KEY_SECRET: str = ""
     RAZORPAY_WEBHOOK_SECRET: str = ""
 
+    # Printed on every invoice when set, and left off when empty: the shop's
+    # postal address (lines separated by \n) and its GST number. Never made up.
+    INVOICE_ADDRESS: str = ""
+    INVOICE_GSTIN: str = ""
+
     @property
     def is_production(self) -> bool:
         return self.ENVIRONMENT.lower() == "production"

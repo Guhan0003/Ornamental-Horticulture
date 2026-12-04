@@ -5,6 +5,9 @@
  * local one. Set VITE_API_URL (frontend/.env.local, or the Amplify
  * environment variables) to point somewhere else.
  */
+
+import { invoiceName, saveResponse } from './download.js'
+
 const PRODUCTION_API = 'https://api.stomatalworld.app'
 const DEVELOPMENT_API = 'http://localhost:8000'
 
@@ -43,7 +46,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request(path, { auth = false, raw, ...options } = {}) {
+async function request(path, { auth = false, raw, file = false, ...options } = {}) {
   const headers = { ...options.headers }
 
   // A content type says what a request is sending, so only a request that sends
@@ -71,6 +74,7 @@ async function request(path, { auth = false, raw, ...options } = {}) {
     try {
       const body = await response.json()
       if (typeof body.detail === 'string') detail = body.detail
+      else if (typeof body.detail?.message === 'string') detail = body.detail.message
       // FastAPI validation errors arrive as a list of field problems
       else if (Array.isArray(body.detail)) {
         detail = body.detail
@@ -83,6 +87,8 @@ async function request(path, { auth = false, raw, ...options } = {}) {
     throw new ApiError(response.status, detail)
   }
 
+  // A file (an invoice): the response itself, to be saved.
+  if (file) return response
   return response.status === 204 ? null : response.json()
 }
 
@@ -408,6 +414,12 @@ export const changeOrderStatus = (publicId, to, { note = '', reason = '', fromSt
  */
 export const bulkOrderStatus = (moves) =>
   request('/orders/bulk-status', { method: 'POST', body: body({ moves }), auth: true })
+
+/** Download an order's invoice (a PDF) and save it. Returns the file's name. */
+export async function downloadOrderInvoice(publicId, number = '') {
+  const response = await request(`${orderPath(publicId)}/invoice`, { auth: true, file: true })
+  return saveResponse(response, invoiceName(number))
+}
 
 /** The shop collected the money itself. Returns the order. */
 export const markOrderPaid = (publicId, note = '') =>

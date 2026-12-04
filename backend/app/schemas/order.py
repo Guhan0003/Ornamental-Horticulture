@@ -152,6 +152,8 @@ class OrderRead(OrderFields):
     events: list[CustomerEvent]
     can_cancel: bool
     can_pay: bool
+    # The invoice can be downloaded: paid, and not cancelled.
+    can_invoice: bool
 
 
 class OrderSummary(BaseModel):
@@ -258,6 +260,7 @@ class AdminOrderRead(OrderFields, BoardFields):
     next_status: OrderStatus | None
     can_cancel: bool
     can_mark_paid: bool
+    can_invoice: bool
 
 
 class OrderLine(BaseModel):

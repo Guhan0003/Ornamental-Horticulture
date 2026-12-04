@@ -552,7 +552,7 @@ export default function Orders() {
         <span className="visually-hidden">Search orders</span>
         <input
           type="search"
-          placeholder="Search number, name or phone"
+          placeholder="Search order no., name, phone, email or plant"
           value={query}
           maxLength={100}
           onChange={(event) => setQuery(event.target.value)}
