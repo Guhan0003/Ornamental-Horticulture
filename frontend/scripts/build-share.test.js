@@ -12,7 +12,15 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { matchRoutes } from 'react-router-dom'
-import { APP_ROUTES, bakeShare, buildShare, noindexShell, writeAppRoutes } from './build-share.js'
+import {
+  APP_ROUTES,
+  RETIRED_SLUGS,
+  bakeShare,
+  buildShare,
+  noindexShell,
+  writeAppRoutes,
+  writeRetired,
+} from './build-share.js'
 
 const SHELL = `<!doctype html>
 <html><head>
@@ -74,8 +82,8 @@ test('the sitemap names the shop, the plant and the pages that exist', async () 
     await bakeShare(dir, 'https://www.stomatalworld.app')
     const xml = await readFile(join(dir, 'sitemap.xml'), 'utf8')
     assert.match(xml, /<loc>https:\/\/www\.stomatalworld\.app\/<\/loc>/)
-    assert.match(xml, /<loc>https:\/\/www\.stomatalworld\.app\/peace-lily<\/loc>/)
-    assert.match(xml, /<loc>https:\/\/www\.stomatalworld\.app\/about<\/loc>/)
+    assert.match(xml, /<loc>https:\/\/www\.stomatalworld\.app\/peace-lily\/<\/loc>/)
+    assert.match(xml, /<loc>https:\/\/www\.stomatalworld\.app\/about\/<\/loc>/)
     const about = await readFile(join(dir, 'about', 'index.html'), 'utf8')
     assert.match(about, /og:title" content="About Us"/)
   } finally {
@@ -189,4 +197,36 @@ test('each app page is a route in App.jsx, with or without the slash the host ad
 
 test('checkout and the customer’s orders answer 200 as app pages, marked noindex', () => {
   for (const route of ['checkout', 'orders']) assert.ok(APP_ROUTES.includes(route), route)
+})
+
+// Search Console, December 2026: one "Not found (404)", the old general snake plant.
+test('a plant that left the shop sends its old address on to its replacement', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'share-'))
+  try {
+    const plants = [{ slug: 'sansevieria-laurentii' }, { slug: 'peace-lily' }]
+    assert.deepEqual(await writeRetired(dir, plants, 'https://www.stomatalworld.app'), [
+      'snake-plant-sansevieria',
+    ])
+    const page = await readFile(join(dir, 'snake-plant-sansevieria', 'index.html'), 'utf8')
+    const to = 'https://www.stomatalworld.app/sansevieria-laurentii/'
+    assert.ok(page.includes(`<meta http-equiv="refresh" content="0; url=${to}" />`))
+    assert.ok(page.includes(`<link rel="canonical" href="${to}" />`))
+    assert.ok(!/noindex/.test(page))
+    // No script: the shop's Content-Security-Policy would block an inline one.
+    assert.ok(!/<script/i.test(page))
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('nothing is written when the old plant is back, or its replacement has gone', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'share-'))
+  try {
+    const [from, to] = Object.entries(RETIRED_SLUGS)[0]
+    assert.deepEqual(await writeRetired(dir, [{ slug: from }, { slug: to }]), [])
+    assert.deepEqual(await writeRetired(dir, [{ slug: 'peace-lily' }]), [])
+    await assert.rejects(readFile(join(dir, from, 'index.html')), { code: 'ENOENT' })
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
 })

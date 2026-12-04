@@ -13,7 +13,7 @@ from tests.test_views import PHONE
 SHOP = {
     "phone": "+91 86087 05789",
     "whatsapp": "+91 86087 05789",
-    "email": "stomatalworldd@gmail.com",
+    "email": "contact@stomatalworld.app",
     "instagram": "stomatalworld",
     "whatsapp_message": "Hi! I saw your plants at StomatalWorld and have a question.",
 }

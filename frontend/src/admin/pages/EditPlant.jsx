@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import * as api from '../../lib/api.js'
+import { pagePath } from '../../lib/paths.js'
 import PlantForm, { pickEditable } from '../components/PlantForm.jsx'
 
 /** View and edit one plant, or delete it. */
@@ -74,14 +75,14 @@ export default function EditPlant() {
           <Link to="/admin" className="admin__back">← All plants</Link>
           <h1>{plant.common_name}</h1>
         </div>
-        <a className="btn btn--ghost" href={`/${slug}`} target="_blank" rel="noreferrer">
+        <a className="btn btn--ghost" href={pagePath(slug)} target="_blank" rel="noreferrer">
           View page ↗
         </a>
       </div>
 
       {justCreated && (
         <p className="admin-banner" role="status">
-          Plant added. Its page is live at <a href={`/${slug}`} target="_blank" rel="noreferrer">/{slug}</a>.
+          Plant added. Its page is live at <a href={pagePath(slug)} target="_blank" rel="noreferrer">{pagePath(slug)}</a>.
         </p>
       )}
 

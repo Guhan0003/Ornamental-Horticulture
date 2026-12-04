@@ -17,7 +17,7 @@ export default function PrivacySection() {
       title="Privacy and your data"
       description={
         <>
-          What we keep and why is in the <Link to="/privacy">privacy policy</Link>.
+          What we keep and why is in the <Link to="/privacy/">privacy policy</Link>.
         </>
       }
     >

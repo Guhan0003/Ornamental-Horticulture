@@ -29,7 +29,7 @@ export default function ConsentNotice({ onAccepted }) {
         We’ve updated our terms
       </h2>
       <p className="acct-section__description">
-        Please read the <Link to="/terms">terms</Link> and the <Link to="/privacy">privacy policy</Link>{' '}
+        Please read the <Link to="/terms/">terms</Link> and the <Link to="/privacy/">privacy policy</Link>{' '}
         and agree to them before your next order.
       </p>
       <div className="acct-actions">
