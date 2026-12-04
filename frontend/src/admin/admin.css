@@ -1653,7 +1653,7 @@
   border-color: rgba(220, 120, 120, 0.45);
 }
 
-/* Paid — Sent to hub — Delivered */
+/* Paid — Noted — At nursery — Out from nursery — Delivered */
 .ord-track {
   list-style: none;
   display: flex;

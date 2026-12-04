@@ -393,10 +393,6 @@ export const getPickList = () => request('/orders/picklist', { auth: true })
 /** One order, everything about it. */
 export const getOrder = (publicId) => request(orderPath(publicId), { auth: true })
 
-/** The shop opened the order; returns it. Safe to send again. */
-export const markOrderSeen = (publicId) =>
-  request(`${orderPath(publicId)}/seen`, { method: 'POST', auth: true })
-
 /** Move an order on, or cancel it (`to: 'cancelled'` with a reason). Returns it. */
 export const changeOrderStatus = (publicId, to, { note = '', reason = '' } = {}) =>
   request(`${orderPath(publicId)}/status`, { method: 'POST', body: body({ to, note, reason }), auth: true })

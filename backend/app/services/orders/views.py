@@ -7,10 +7,11 @@ Nothing internal goes out to a customer: no row ids, no account id, no
 idempotency key, and no note the shop wrote for itself. Nor to the shop: no row
 ids, and never a provider's stored message (`provider_payload`).
 
-The Orders screen shows the shop three stages, not seven statuses: Paid,
-Sent to hub, Delivered (`stage`), and one button for the next (`shop_next`).
-Which status is which stage is decided here, in STAGES, so adding a courier
-step later is a change on the server only.
+The Orders screen shows the shop five stages: Paid (the payment does that),
+then the shop's own four: Noted, At nursery, Out from nursery, Delivered
+(`stage`), and one button for the next (`shop_next`). Which status is which
+stage is decided here, in STAGES, so changing a step later is a change on the
+server only.
 """
 
 from datetime import datetime
@@ -79,21 +80,29 @@ CUSTOMER_CANCELLABLE = (s.AWAITING_PAYMENT, s.PLACED, s.CONFIRMED)
 
 # The Orders screen's stages: each status, as the shop sees it.
 STAGE_AWAITING = "awaiting"
-STAGE_PAID = "paid"
-STAGE_SENT = "sent"  # "Sent to hub"
+STAGE_PAID = "paid"  # money in (or to collect), the shop hasn't noted it yet
+STAGE_NOTED = "noted"  # the shop has seen it
+STAGE_NURSERY = "nursery"  # "At nursery": the order's plants are at the nursery
+STAGE_OUT = "out"  # "Out from nursery": on its way to the customer's door
 STAGE_DELIVERED = "delivered"
 STAGE_CANCELLED = "cancelled"
 STAGES = {
     s.AWAITING_PAYMENT: STAGE_AWAITING,
     s.PLACED: STAGE_PAID,
-    s.CONFIRMED: STAGE_PAID,
-    s.PACKED: STAGE_SENT,
-    s.SHIPPED: STAGE_SENT,
+    s.CONFIRMED: STAGE_NOTED,
+    s.PACKED: STAGE_NURSERY,
+    s.SHIPPED: STAGE_OUT,
     s.DELIVERED: STAGE_DELIVERED,
     s.CANCELLED: STAGE_CANCELLED,
 }
-# The status each stage's one button sends. The status route checks it again.
-SHOP_NEXT = {STAGE_PAID: s.PACKED, STAGE_SENT: s.DELIVERED}
+# The status each stage's one button sends: one step at a time, never a jump.
+# The status route checks it again.
+SHOP_NEXT = {
+    STAGE_PAID: s.CONFIRMED,  # Noted
+    STAGE_NOTED: s.PACKED,  # At nursery
+    STAGE_NURSERY: s.SHIPPED,  # Out from nursery
+    STAGE_OUT: s.DELIVERED,  # Delivered
+}
 
 
 def items_of(db: Session, order: Order) -> list[OrderItem]:
@@ -180,7 +189,6 @@ def _board(order: Order, refund_due: bool) -> dict:
         "stage": stage(order),
         "shop_next": shop_next(order),
         "refund_due": refund_due,
-        "seen_at": order.seen_at,
         "paid_at": order.paid_at,
     }
 

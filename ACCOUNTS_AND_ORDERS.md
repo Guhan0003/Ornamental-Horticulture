@@ -211,16 +211,25 @@ on sale; a payment that lands after that is still kept for a refund.
 ### The Orders screen (`/admin/orders`)
 
 The shop's private page for its orders, behind the same admin login, one column so
-it reads on a phone. The bar shows "Orders 3": orders the shop hasn't opened yet.
+it reads on a phone. The bar shows "Orders 3": orders the shop hasn't noted yet.
 
-**Three stages, not seven statuses.** The shop sees Paid (stored `placed` /
-`confirmed`), Sent to hub (`packed` / `shipped`) and Delivered (`delivered`), and
-only the next button: from Paid, "Sent to hub" sends `packed`; from Sent to hub,
-"Delivered" sends `delivered`. The mapping lives on the server only
-(`app/services/orders/views.py`: `STAGES`, `SHOP_NEXT`), so a courier step later is
+**Five stages, one button at a time.** Each stage is one stored status:
+
+| The screen says | Stored | Who | The button that gets it there |
+|---|---|---|---|
+| Paid | `placed` | the payment, by itself (or the shop's "Mark paid") | none |
+| Noted | `confirmed` | the shop, once it has seen the order | Noted |
+| At nursery | `packed` | the shop: the order's plants have reached the nursery | At nursery |
+| Out from nursery | `shipped` | the shop: on its way from the nursery to the door | Out from nursery |
+| Delivered | `delivered` | the shop | Delivered |
+
+The screen shows only the next button, never a jump, and each asks first in plain
+words ("Has SW-… reached the nursery?"). The mapping lives on the server only
+(`app/services/orders/views.py`: `STAGES`, `SHOP_NEXT`), so changing a step later is
 a server change. Every admin order, row and detail, carries `stage` (`awaiting` /
-`paid` / `sent` / `delivered` / `cancelled`), `shop_next` (`packed` / `delivered` /
-null), `refund_due`, `seen_at` and `paid_at`; `next_status` stays for older callers.
+`paid` / `noted` / `nursery` / `out` / `delivered` / `cancelled`), `shop_next`
+(`confirmed` / `packed` / `shipped` / `delivered` / null), `refund_due` and
+`paid_at`; `next_status` stays for older callers.
 `shop_next` is null while awaiting payment and once cancelled or delivered. A refund
 due doesn't stop it: an order paid twice is still a real order to send (and stays on
 the pick list); only its second payment goes back. `refund_due` is worked out, never
@@ -228,10 +237,10 @@ stored: cancelled while paid, or any payment record with `refund_due`. It is a f
 with a link to Payments; refunds themselves are not built yet. Each button asks first, and the status route
 refuses any other move (409) and writes the history with actor `admin`.
 
-**Seen.** `orders.seen_at` (migration `0012`, nullable, no backfill) is set the first
-time the shop opens an order (`POST /orders/{public_id}/seen`, idempotent) or acts on
-it (any status move, cancel, mark paid), and never cleared. Unseen = `seen_at` empty
-and status placed, confirmed, packed or shipped. Reading the list doesn't count.
+**Unseen is "not yet Noted".** An order is unseen while it is `placed`: paid (or to be
+paid to the shop) and not yet Noted. Pressing Noted moves it to `confirmed` and
+stamps `confirmed_at`, the time it was noted. Opening or reading an order doesn't
+count; only the shop saying so does. Nothing new is stored for this.
 
 **Days in India.** The list is read a day at a time in IST (UTC+05:30, no summer
 time): "Still unseen" (unseen orders from earlier days), "Today" (newest first), a
@@ -260,9 +269,8 @@ Routes added under `/api/v1/orders` (admin):
 - `GET /days?before=YYYY-MM-DD&limit=14` → `[{day, count}]`, earlier India days with
   board orders, newest first.
 - `GET /picklist` → `{items: [{plant_name, variant_label, image_url, quantity,
-  orders}], total_plants, total_orders}`: plants in orders placed or confirmed, any
-  day, refund-due orders left out.
-- `POST /{public_id}/seen` → the order.
+  orders}], total_plants, total_orders}`: plants in orders Paid or Noted (placed or
+  confirmed: not at the nursery yet), any day; a cancelled order never.
 - The detail's payments gain `bank_ref`, `confirmed_via`, `paid_at` and `refund_due`
   from their payment record (never `provider_payload`).
 

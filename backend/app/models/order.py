@@ -91,8 +91,6 @@ class Order(Base):
         Index("ix_orders_status_placed_at", "status", "placed_at"),
         # The dashboard's "All" tab, newest first.
         Index("ix_orders_placed_at", "placed_at"),
-        # The Orders screen's count of orders the shop hasn't opened yet.
-        Index("ix_orders_seen_at_status", "seen_at", "status"),
         # The total is exactly its parts, and an order is never for nothing.
         CheckConstraint(
             "total_minor = subtotal_minor + delivery_fee_minor", name="ck_orders_total_adds_up"
@@ -169,9 +167,6 @@ class Order(Base):
     cancel_reason: Mapped[str] = mapped_column(String(500), default="")
     # customer / admin / system
     cancelled_by: Mapped[str | None] = mapped_column(String(20), nullable=True)
-    # When the shop first opened it on the Orders screen, or first did anything
-    # to it there. Set once, never cleared; null is "unseen" (services/orders/seen.py).
-    seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(

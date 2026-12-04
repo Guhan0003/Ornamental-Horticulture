@@ -8,7 +8,6 @@ The shop's orders, under /api/v1/orders. Every route needs the admin login.
     GET  /orders/days?before=&limit=         earlier India days with orders, and how many
     GET  /orders/picklist                    every plant still to pack, added up
     GET  /orders/{public_id}                 everything, timeline and payments too
-    POST /orders/{public_id}/seen            the shop opened it (idempotent)
     POST /orders/{public_id}/status          {to, note?, reason?}
     POST /orders/{public_id}/payment         {status: "paid", note?}
 
@@ -31,7 +30,7 @@ from app.schemas.order import (
     PickList,
     StatusChange,
 )
-from app.services.orders import cancelling, dashboard, payments, picking, queries, seen, views
+from app.services.orders import cancelling, dashboard, payments, picking, queries, views
 
 router = APIRouter(route_class=PrivateRoute, dependencies=[Depends(get_current_admin)])
 
@@ -51,7 +50,7 @@ def list_orders(
     Newest first, in one status or all. Pass `next_cursor` back as `cursor` for more.
 
     For the Orders screen: `day` keeps one day in India; `unseen` only orders the
-    shop hasn't opened; `board` leaves out orders still awaiting payment and
+    shop hasn't noted yet; `board` leaves out orders still awaiting payment and
     ones cancelled before they were paid for.
     """
     return queries.list_all(
@@ -102,12 +101,6 @@ def _order(db, public_id: str):
 @router.get("/{public_id}", response_model=AdminOrderRead)
 def read_order(public_id: str, db: DbSession):
     return views.for_admin(db, _order(db, public_id))
-
-
-@router.post("/{public_id}/seen", response_model=AdminOrderRead)
-def mark_seen(public_id: str, db: DbSession):
-    """The shop opened the order. Sent again, nothing changes: the first time is kept."""
-    return views.for_admin(db, seen.mark(db, _order(db, public_id)))
 
 
 @router.post("/{public_id}/status", response_model=AdminOrderRead)

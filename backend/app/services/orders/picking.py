@@ -1,8 +1,9 @@
 """
 The pick list: every plant still to get ready, added up across orders.
 
-An order is still to get ready while it is paid and not yet sent to the hub
-(placed or confirmed, the "Paid" stage), whatever day it came in. A cancelled
+An order is still to get ready while it is paid and its plants aren't at the
+nursery yet (placed or confirmed: the Paid and Noted stages), whatever day it
+came in. A cancelled
 order is never in it, refund due or not; an order paid twice still is, since
 only its second payment goes back.
 

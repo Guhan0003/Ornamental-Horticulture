@@ -1,8 +1,8 @@
 import { Link } from 'react-router-dom'
 import { imageSrc } from '../../lib/api.js'
-import { STAGE_LABEL, buttonLabel, formatPhone, formatRupees, indiaTime, stageTrack } from './board.js'
+import { STAGE_LABEL, buttonLabel, formatPhone, formatRupees, indiaTime, isUnseen, stageTrack } from './board.js'
 
-/** Paid — Sent to hub — Delivered, with the order's place on it. */
+/** Paid — Noted — At nursery — Out from nursery — Delivered, with the order's place on it. */
 export function StageTrack({ stage }) {
   if (stage === 'cancelled' || stage === 'awaiting') return null
   return (
@@ -49,7 +49,7 @@ export function NextAction({ order, onAsk }) {
  * covers the whole card, under the stage button and the Payments link.
  */
 export default function OrderCard({ order, onOpen, onAsk }) {
-  const unseen = !order.seen_at && order.stage !== 'awaiting' && order.stage !== 'cancelled' && order.stage !== 'delivered'
+  const unseen = isUnseen(order)
   return (
     <article className={`ord-card${unseen ? ' is-unseen' : ''}`}>
       <header className="ord-card__head">

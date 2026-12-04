@@ -1,34 +1,24 @@
 """
-The Orders screen's side of the API: seeing an order, the unseen count, the
-three stages and their one button, refunds due, a day's list in India time, the
+The Orders screen's side of the API: Noted and the unseen count, the five
+stages and their one button, refunds due, a day's list in India time, the
 board leaving out unpaid orders, the earlier days, what a row and the detail
-carry and what they never do, and migration 0012.
+carry and what they never do, and the pick list.
 
 Nothing here reaches PayU: the payment mode is `none` (test_orders'
 pay_on_confirmation), and money is recorded through the shop's own paths.
 """
 
-import logging
 import secrets
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 
-import pytest
-import sqlalchemy as sa
-from alembic import command
-from alembic.config import Config
 from sqlalchemy import select
 
-from app.core.config import settings
 from app.models.order import Order, OrderItem, Payment
 from app.services.orders import after_payment, numbering
 from app.services.orders import payments as order_payments
 from app.services.orders import queries
 from app.services.providers.payments import VerifiedPayment
-from tests.test_customer_migration import schema_differences
-from tests.test_order_migration import insert_order
 from tests.test_orders import ADMIN, admin_move, customer, pay_on_confirmation, placed, shop  # noqa: F401
-from tests.test_password_migration import columns
-from tests.test_price_migration import BACKEND
 
 NOW = datetime.now(timezone.utc)
 # Nothing the API sends the shop may carry these: row ids, the account, the
@@ -151,79 +141,59 @@ def pay_again(db, public_id, bank_ref="UTR-2", payload_marker="kept-only-in-the-
     db.commit()
 
 
-# ---------------------------------------------------------------- seeing an order
+# ---------------------------------------------------------------- noted, and unseen
 
 
-def test_opening_an_order_marks_it_seen_once(shop, customer, db_session):
+def test_reading_an_order_doesnt_note_it(shop, customer):
     asha, headers = customer()
     order = placed(shop, asha, headers)
     url = f"{ADMIN}/{order['public_id']}"
 
-    assert shop.client.get(url, headers=shop.admin).json()["seen_at"] is None  # reading isn't seeing
-    first = shop.client.post(f"{url}/seen", headers=shop.admin)
-    assert first.status_code == 200, first.text
-    assert first.headers["cache-control"] == "private, no-store"
-    seen_at = first.json()["seen_at"]
-    assert seen_at
-
-    again = shop.client.post(f"{url}/seen", headers=shop.admin)
-    assert again.status_code == 200
-    assert again.json()["seen_at"] == seen_at  # the first time is kept
+    for _ in range(2):
+        read = shop.client.get(url, headers=shop.admin).json()
+        assert (read["status"], read["stage"], read["confirmed_at"]) == ("placed", "paid", None)
+    assert summary(shop)["unseen"] == 1
+    # There is no "opened" mark any more: only Noted says the shop has seen it.
+    assert shop.client.post(f"{url}/seen", headers=shop.admin).status_code in (404, 405)
+    assert "seen_at" not in read
 
 
-def test_only_the_shop_can_mark_an_order_seen(shop, customer):
-    asha, headers = customer()
-    order = placed(shop, asha, headers)
-    url = f"{ADMIN}/{order['public_id']}/seen"
-
-    assert shop.client.post(url).status_code == 401
-    assert shop.client.post(url, headers=headers).status_code == 401  # a customer's token
-    assert shop.client.post(f"{ADMIN}/no-such-order/seen", headers=shop.admin).status_code == 404
-    assert shop.client.get(f"{ADMIN}/{order['public_id']}", headers=shop.admin).json()["seen_at"] is None
-
-
-@pytest.mark.parametrize(
-    "act",
-    [
-        lambda shop, public_id: admin_move(shop, public_id, "confirmed"),
-        lambda shop, public_id: admin_move(shop, public_id, "packed"),
-        lambda shop, public_id: admin_move(shop, public_id, "cancelled", reason="Out of stock"),
-        lambda shop, public_id: shop.client.post(
-            f"{ADMIN}/{public_id}/payment", headers=shop.admin, json={"status": "paid"}
-        ),
-    ],
-    ids=["confirm", "send to hub", "cancel", "mark paid"],
-)
-def test_anything_the_shop_does_to_an_order_marks_it_seen(shop, customer, act):
-    asha, headers = customer()
-    order = placed(shop, asha, headers)
-
-    response = act(shop, order["public_id"])
-
-    assert response.status_code == 200, response.text
-    assert response.json()["seen_at"]
-
-
-def test_the_unseen_count_is_orders_the_shop_has_to_act_on(shop, customer, db_session):
+def test_noted_is_what_takes_an_order_out_of_unseen(shop, customer, db_session):
     for status, payment_status in [
         ("placed", "paid"),
+        ("placed", "due"),  # to be paid to the shop: still an order to note
         ("confirmed", "paid"),
         ("packed", "paid"),
         ("shipped", "paid"),
         ("awaiting_payment", "pending"),  # not an order yet
-        ("delivered", "paid"),  # nothing left to do
+        ("delivered", "paid"),
         ("cancelled", "paid"),
         ("cancelled", "failed"),
     ]:
         make_order(db_session, status=status, payment_status=payment_status)
-    assert summary(shop)["unseen"] == 4
+    assert summary(shop)["unseen"] == 2
     assert summary(shop)["awaiting_today"] == 1
+    assert {row["status"] for row in listed(shop, unseen=True)} == {"placed"}
 
-    [first] = [row for row in listed(shop, unseen=True) if row["status"] == "placed"]
-    shop.client.post(f"{ADMIN}/{first['public_id']}/seen", headers=shop.admin)
+    first = listed(shop, unseen=True)[0]
+    noted = admin_move(shop, first["public_id"], first["shop_next"])
 
-    assert summary(shop)["unseen"] == 3
-    assert {row["status"] for row in listed(shop, unseen=True)} == {"confirmed", "packed", "shipped"}
+    assert noted.status_code == 200, noted.text
+    body = noted.json()
+    assert (body["status"], body["stage"], body["shop_next"]) == ("confirmed", "noted", "packed")
+    assert body["confirmed_at"]  # when it was noted
+    assert body["events"][-1]["actor"] == "admin"
+    assert summary(shop)["unseen"] == 1
+
+
+def test_only_the_shop_can_note_an_order(shop, customer):
+    asha, headers = customer()
+    order = placed(shop, asha, headers)
+    url = f"{ADMIN}/{order['public_id']}/status"
+
+    assert shop.client.post(url, json={"to": "confirmed"}).status_code == 401
+    assert shop.client.post(url, headers=headers, json={"to": "confirmed"}).status_code == 401
+    assert summary(shop)["unseen"] == 1
 
 
 # ---------------------------------------------------------------- stages and the one button
@@ -232,10 +202,10 @@ def test_the_unseen_count_is_orders_the_shop_has_to_act_on(shop, customer, db_se
 def test_each_status_has_a_stage_and_at_most_one_button(shop, db_session):
     expected = {
         ("awaiting_payment", "pending"): ("awaiting", None),
-        ("placed", "paid"): ("paid", "packed"),
-        ("confirmed", "paid"): ("paid", "packed"),
-        ("packed", "paid"): ("sent", "delivered"),
-        ("shipped", "paid"): ("sent", "delivered"),
+        ("placed", "paid"): ("paid", "confirmed"),
+        ("confirmed", "paid"): ("noted", "packed"),
+        ("packed", "paid"): ("nursery", "shipped"),
+        ("shipped", "paid"): ("out", "delivered"),
         ("delivered", "paid"): ("delivered", None),
         ("cancelled", "due"): ("cancelled", None),
     }
@@ -250,24 +220,32 @@ def test_each_status_has_a_stage_and_at_most_one_button(shop, db_session):
         assert (detail["stage"], detail["shop_next"]) == (row["stage"], row["shop_next"])
 
 
-def test_the_button_moves_an_order_paid_then_sent_to_hub_then_delivered(shop, customer):
+def test_the_button_walks_an_order_through_every_stage_one_at_a_time(shop, customer):
     asha, headers = customer()
     order = placed(shop, asha, headers)
     url = f"{ADMIN}/{order['public_id']}"
     now = shop.client.get(url, headers=shop.admin).json()
-    assert (now["stage"], now["shop_next"]) == ("paid", "packed")
+    walked = [(now["status"], now["stage"])]
 
-    sent = admin_move(shop, order["public_id"], now["shop_next"]).json()
-    assert (sent["status"], sent["stage"], sent["shop_next"]) == ("packed", "sent", "delivered")
-    assert sent["confirmed_at"] and sent["packed_at"]  # the step skipped is stamped too
+    while now["shop_next"]:
+        response = admin_move(shop, order["public_id"], now["shop_next"])
+        assert response.status_code == 200, response.text
+        now = response.json()
+        walked.append((now["status"], now["stage"]))
 
-    done = admin_move(shop, order["public_id"], sent["shop_next"]).json()
-    assert (done["status"], done["stage"], done["shop_next"]) == ("delivered", "delivered", None)
-    assert done["can_cancel"] is False
-    assert [(e["to_status"], e["actor"]) for e in done["events"]][-2:] == [
-        ("packed", "admin"), ("delivered", "admin"),
+    assert walked == [
+        ("placed", "paid"),
+        ("confirmed", "noted"),
+        ("packed", "nursery"),
+        ("shipped", "out"),
+        ("delivered", "delivered"),
     ]
-    assert admin_move(shop, order["public_id"], "packed").status_code == 409
+    assert all(now[stamp] for stamp in ("confirmed_at", "packed_at", "shipped_at", "delivered_at"))
+    assert now["can_cancel"] is False
+    assert [(e["to_status"], e["actor"]) for e in now["events"]][-4:] == [
+        ("confirmed", "admin"), ("packed", "admin"), ("shipped", "admin"), ("delivered", "admin"),
+    ]
+    assert admin_move(shop, order["public_id"], "shipped").status_code == 409  # never backwards
 
 
 # ---------------------------------------------------------------- refunds due
@@ -297,10 +275,10 @@ def test_a_second_payment_means_a_refund_due_on_a_live_order(shop, customer, db_
 
     rows = {row["public_id"]: row for row in listed(shop)}
     # Still a real order to send: only the second payment goes back.
-    assert (rows[order["public_id"]]["refund_due"], rows[order["public_id"]]["shop_next"]) == (True, "packed")
-    assert (rows[other["public_id"]]["refund_due"], rows[other["public_id"]]["shop_next"]) == (False, "packed")
+    assert (rows[order["public_id"]]["refund_due"], rows[order["public_id"]]["shop_next"]) == (True, "confirmed")
+    assert (rows[other["public_id"]]["refund_due"], rows[other["public_id"]]["shop_next"]) == (False, "confirmed")
     detail = shop.client.get(f"{ADMIN}/{order['public_id']}", headers=shop.admin).json()
-    assert (detail["status"], detail["refund_due"], detail["shop_next"]) == ("placed", True, "packed")
+    assert (detail["status"], detail["refund_due"], detail["shop_next"]) == ("placed", True, "confirmed")
     assert [p["refund_due"] for p in detail["payments"]] == [False, True]
 
 
@@ -405,7 +383,7 @@ def test_a_row_carries_every_line_and_nothing_internal(shop, db_session):
     assert (row["contact_name"], row["city"], row["pincode"], row["total_minor"]) == (
         "Priya Sharma", "Chennai", "600017", 109700,
     )
-    assert row["paid_at"] and row["seen_at"] is None
+    assert row["paid_at"] and row["stage"] == "paid"
     assert not keys(row) & NEVER_SENT
 
 
@@ -443,56 +421,6 @@ def test_an_attempt_not_paid_has_no_record_fields(shop, db_session):
     assert (attempt["bank_ref"], attempt["confirmed_via"], attempt["paid_at"], attempt["refund_due"]) == (
         None, None, None, False,
     )
-
-
-# ---------------------------------------------------------------- migration 0012
-
-
-@pytest.fixture
-def at_revision_0011(tmp_path, monkeypatch):
-    """A throwaway SQLite file with every migration up to the one before this."""
-    url = f"sqlite:///{tmp_path / 'shop.db'}"
-    monkeypatch.setattr(settings, "DATABASE_URL", url)
-    monkeypatch.chdir(BACKEND)
-
-    # alembic's env.py reconfigures logging; don't let that leak into other tests.
-    loggers = {name: getattr(l, "disabled", False) for name, l in logging.root.manager.loggerDict.items()}
-    config = Config(str(BACKEND / "alembic.ini"))
-    command.upgrade(config, "0011")
-    engine = sa.create_engine(url)
-
-    yield config, engine
-    engine.dispose()
-    for name, disabled in loggers.items():
-        logging.getLogger(name).disabled = disabled
-
-
-def indexes(engine, table):
-    return {index["name"] for index in sa.inspect(engine).get_indexes(table)}
-
-
-def test_existing_orders_start_unseen_and_the_column_comes_and_goes(at_revision_0011):
-    config, engine = at_revision_0011
-    with engine.begin() as connection:
-        insert_order(connection, None)
-
-    command.upgrade(config, "0012")
-
-    assert "seen_at" in columns(engine, "orders")
-    assert "ix_orders_seen_at_status" in indexes(engine, "orders")
-    with engine.connect() as connection:
-        assert connection.execute(sa.text("SELECT seen_at FROM orders")).all() == [(None,)]
-    assert schema_differences(engine) == []
-
-    command.downgrade(config, "0011")
-
-    assert "seen_at" not in columns(engine, "orders")
-    assert "ix_orders_seen_at_status" not in indexes(engine, "orders")
-    with engine.connect() as connection:
-        assert connection.execute(sa.text("SELECT number FROM orders")).all() == [("SW-261201-0001",)]
-
-    command.upgrade(config, "0012")
-    assert "seen_at" in columns(engine, "orders")
 
 
 # ---------------------------------------------------------------- the pick list

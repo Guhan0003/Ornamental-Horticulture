@@ -30,7 +30,6 @@ const MOVED_FIELDS = [
   'stage',
   'shop_next',
   'refund_due',
-  'seen_at',
   'paid_at',
   'can_pay',
 ]
@@ -53,7 +52,7 @@ function Cards({ rows, onOpen, onAsk }) {
 /**
  * The shop's orders, a day at a time, in India time: what is still unseen from
  * earlier days, today's, a quiet count of orders started and not paid, and
- * earlier days to open. Each order shows its stage (Paid, Sent to hub,
+ * earlier days to open. Each order shows its stage (Paid, Noted, At nursery, Out from nursery,
  * Delivered) and the one button for the next; tapping it opens everything
  * about it over the list.
  *
@@ -255,19 +254,15 @@ export default function Orders() {
       setMessage('')
       setNotice((was) => (was?.order.public_id === row.public_id ? null : was))
       setDetail({ publicId: row.public_id, order: null, error: '' })
-      // Opening it is what makes it seen.
+      // Opening it only reads it: the shop says it has seen it with Noted.
       api
-        .markOrderSeen(row.public_id)
-        .then((order) => {
-          applyOrder(order)
-          setSummary((was) => (was && !row.seen_at && was.unseen > 0 ? { ...was, unseen: was.unseen - 1 } : was))
-          if (!row.seen_at) refresh()
-        })
+        .getOrder(row.public_id)
+        .then(applyOrder)
         .catch((err) => {
           if (!failed(err)) setDetail((was) => (was?.publicId === row.public_id ? { ...was, error: err.message } : was))
         })
     },
-    [applyOrder, failed, refresh],
+    [applyOrder, failed],
   )
 
   const closeOrder = useCallback(() => {

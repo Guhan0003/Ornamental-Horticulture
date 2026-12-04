@@ -206,7 +206,7 @@ def days(db: Session, *, before: date | None = None, limit: int = DEFAULT_DAYS) 
 def summary(db: Session) -> dict:
     """
     How many orders are in each status, for the dashboard's tabs and badges; how
-    many the shop hasn't opened yet (the bar's "Orders 3"); and how many were
+    many the shop hasn't noted yet (the bar's "Orders 3"); and how many were
     started today in India and are still awaiting payment ("2 started, not paid").
     """
     cancelling.expire_stale(db)

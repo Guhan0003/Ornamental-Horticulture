@@ -35,7 +35,6 @@ const order = (fields) => ({
   item_count: 2,
   stage: 'paid',
   placed_at: '2026-12-03T05:00:00+00:00',
-  seen_at: null,
   ...fields,
 })
 
@@ -79,30 +78,34 @@ test('the notice names the customer, the total and the plants', () => {
 })
 
 test('the button says the next stage, and there is none after delivery', () => {
-  assert.equal(buttonLabel('packed'), 'Sent to hub')
+  assert.equal(buttonLabel('confirmed'), 'Noted')
+  assert.equal(buttonLabel('packed'), 'At nursery')
+  assert.equal(buttonLabel('shipped'), 'Out from nursery')
   assert.equal(buttonLabel('delivered'), 'Delivered')
   assert.equal(buttonLabel(null), null)
 })
 
 test('the track marks what is done, where the order is, and what is to come', () => {
   assert.deepEqual(
-    stageTrack('sent').map((step) => [step.label, step.state]),
-    [['Paid', 'done'], ['Sent to hub', 'current'], ['Delivered', 'todo']],
+    stageTrack('nursery').map((step) => [step.label, step.state]),
+    [['Paid', 'done'], ['Noted', 'done'], ['At nursery', 'current'], ['Out from nursery', 'todo'], ['Delivered', 'todo']],
   )
-  assert.deepEqual(stageTrack('paid').map((step) => step.state), ['current', 'todo', 'todo'])
-  assert.deepEqual(stageTrack('delivered').map((step) => step.state), ['done', 'done', 'current'])
-  assert.deepEqual(stageTrack('cancelled').map((step) => step.state), ['todo', 'todo', 'todo'])
+  assert.deepEqual(stageTrack('paid').map((step) => step.state), ['current', 'todo', 'todo', 'todo', 'todo'])
+  assert.deepEqual(stageTrack('delivered').map((step) => step.state), ['done', 'done', 'done', 'done', 'current'])
+  assert.deepEqual(stageTrack('cancelled').map((step) => step.state), ['todo', 'todo', 'todo', 'todo', 'todo'])
 })
 
 test('unseen orders from earlier days stay at the top; today is newest first', () => {
   const today = [
     order({ public_id: 'a', placed_at: '2026-12-03T03:00:00Z' }),
-    order({ public_id: 'b', placed_at: '2026-12-03T09:00:00Z', seen_at: '2026-12-03T09:05:00Z' }),
+    order({ public_id: 'b', placed_at: '2026-12-03T09:00:00Z', stage: 'noted' }),
   ]
   const unseen = [
     order({ public_id: 'a', placed_at: '2026-12-03T03:00:00Z' }),
     order({ public_id: 'old', placed_at: '2026-12-01T18:29:00Z' }),
     order({ public_id: 'older', placed_at: '2026-11-29T08:00:00Z' }),
+    // Noted since the list was read: no longer unseen, so not kept at the top.
+    order({ public_id: 'noted', placed_at: '2026-12-02T08:00:00Z', stage: 'noted' }),
   ]
 
   const board = groupBoard(today, unseen, '2026-12-03')
@@ -129,7 +132,9 @@ test('the history says what happened in plain words', () => {
   assert.equal(eventText({ from_status: null, to_status: 'awaiting_payment', payment_status: 'pending' }), 'Order started, waiting for payment')
   assert.equal(eventText({ from_status: 'awaiting_payment', to_status: 'placed', payment_status: 'paid' }), 'Paid, order placed')
   assert.equal(eventText({ from_status: 'placed', to_status: 'placed', payment_status: 'paid' }), 'Payment received')
-  assert.equal(eventText({ from_status: 'placed', to_status: 'packed', payment_status: 'paid' }), 'Sent to hub')
+  assert.equal(eventText({ from_status: 'placed', to_status: 'confirmed', payment_status: 'paid' }), 'Noted')
+  assert.equal(eventText({ from_status: 'confirmed', to_status: 'packed', payment_status: 'paid' }), 'At nursery')
+  assert.equal(eventText({ from_status: 'packed', to_status: 'shipped', payment_status: 'paid' }), 'Out from nursery')
   assert.equal(eventText({ from_status: 'packed', to_status: 'cancelled', payment_status: 'paid' }), 'Cancelled')
 })
 
@@ -154,13 +159,16 @@ test('the address leaves out blank lines', () => {
 })
 
 test('each button asks first, in plain words', () => {
-  assert.deepEqual(confirmText(order(), 'packed'), {
-    title: 'Mark SW-261203-0007 as Sent to hub?',
+  assert.deepEqual(confirmText(order(), 'confirmed'), {
+    title: 'Mark SW-261203-0007 as noted?',
     detail: 'Priya Sharma · 2 plants',
-    yes: 'Yes, Sent to hub',
+    yes: 'Yes, noted',
     no: 'Not now',
   })
-  assert.equal(confirmText(order(), 'delivered').yes, 'Yes, Delivered')
+  assert.equal(confirmText(order(), 'packed').title, 'Has SW-261203-0007 reached the nursery?')
+  assert.equal(confirmText(order(), 'shipped').title, 'Has SW-261203-0007 left the nursery?')
+  assert.equal(confirmText(order(), 'delivered').title, 'Was SW-261203-0007 delivered?')
+  assert.equal(confirmText(order(), 'delivered').yes, 'Yes, delivered')
   assert.equal(confirmText(order(), 'paid').detail, 'Priya Sharma · 2 plants · ₹928 collected by the shop')
   assert.match(confirmText(order(), 'cancelled').detail, /can’t be undone/)
 })
@@ -170,7 +178,12 @@ test('the WhatsApp message fits the stage and greets by first name', () => {
     whatsappMessage(order()),
     'Hi Priya, thank you for your order SW-261203-0007 from StomatalWorld. We are getting your plants ready.',
   )
-  assert.equal(whatsappMessage(order({ stage: 'sent' })), 'Hi Priya, your StomatalWorld order SW-261203-0007 is on its way.')
+  assert.equal(whatsappMessage(order({ stage: 'noted' })), whatsappMessage(order()))
+  assert.equal(
+    whatsappMessage(order({ stage: 'nursery' })),
+    'Hi Priya, the plants for your StomatalWorld order SW-261203-0007 are ready at our nursery.',
+  )
+  assert.equal(whatsappMessage(order({ stage: 'out' })), 'Hi Priya, your StomatalWorld order SW-261203-0007 is on its way to you.')
   assert.equal(
     whatsappMessage(order({ stage: 'delivered' })),
     'Hi Priya, your StomatalWorld order SW-261203-0007 has been delivered. We hope you love your plants!',
@@ -179,11 +192,11 @@ test('the WhatsApp message fits the stage and greets by first name', () => {
 })
 
 test('the WhatsApp link is the phone’s digits and the message, or nothing for a short phone', () => {
-  const link = whatsappLink(order({ stage: 'sent' }))
+  const link = whatsappLink(order({ stage: 'out' }))
   assert.ok(link.startsWith('https://wa.me/919876543210?text='))
   assert.equal(
     decodeURIComponent(link.split('?text=')[1]),
-    'Hi Priya, your StomatalWorld order SW-261203-0007 is on its way.',
+    'Hi Priya, your StomatalWorld order SW-261203-0007 is on its way to you.',
   )
   assert.equal(whatsappLink(order({ contact_phone: '+91 98765' })), null)
   assert.equal(whatsappLink(order({ contact_phone: null })), null)

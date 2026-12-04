@@ -8,6 +8,7 @@ import {
   formatPhone,
   formatRupees,
   indiaWhen,
+  isUnseen,
   telLink,
   whatsappLink,
 } from './board.js'
@@ -75,7 +76,6 @@ export default function OrderDetail({ order, error, message, onBack, onAsk }) {
   }
 
   const whatsapp = whatsappLink(order)
-  const seen = order.seen_at ? 'Seen' : 'Unseen'
 
   return (
     <div className="ord-detail" role="dialog" aria-modal="true" aria-labelledby="ord-detail-title">
@@ -87,7 +87,7 @@ export default function OrderDetail({ order, error, message, onBack, onAsk }) {
         <header className="ord-detail__head">
           <h1 id="ord-detail-title">{order.number}</h1>
           <p className="admin__sub">
-            {seen} · {STAGE_LABEL[order.stage] ?? order.stage} · {indiaWhen(order.placed_at)}
+            {isUnseen(order) ? 'Not noted yet' : STAGE_LABEL[order.stage] ?? order.stage} · {indiaWhen(order.placed_at)}
           </p>
         </header>
 

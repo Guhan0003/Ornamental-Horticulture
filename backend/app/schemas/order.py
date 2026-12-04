@@ -16,10 +16,10 @@ OrderStatus = Literal[
 ]
 PaymentStatus = Literal["due", "pending", "paid", "failed", "refunded"]
 # The shop's stages on the Orders screen (services/orders/views.py STAGES):
-# "sent" is "Sent to hub".
-Stage = Literal["awaiting", "paid", "sent", "delivered", "cancelled"]
+# Paid, Noted, At nursery ("nursery"), Out from nursery ("out"), Delivered.
+Stage = Literal["awaiting", "paid", "noted", "nursery", "out", "delivered", "cancelled"]
 # The status the Orders screen's one button sends.
-ShopNext = Literal["packed", "delivered"]
+ShopNext = Literal["confirmed", "packed", "shipped", "delivered"]
 # What stands between the customer and placing the order.
 Blocker = Literal["name_required", "phone_required", "address_required", "cart_empty", "cart_problems"]
 
@@ -238,12 +238,10 @@ class BoardFields(BaseModel):
 
     stage: Stage
     # The status the one button moves it to; null for no button (awaiting
-    # payment, cancelled, delivered, or a refund due).
+    # payment, cancelled, delivered).
     shop_next: ShopNext | None
     # Cancelled after it was paid, or money arrived that has to go back.
     refund_due: bool
-    # When the shop first opened it or acted on it; null is unseen.
-    seen_at: datetime | None
     paid_at: datetime | None
 
 

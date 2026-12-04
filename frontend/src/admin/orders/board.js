@@ -109,20 +109,30 @@ export function firstName(name) {
 }
 
 /** The stages the shop sees, in order, and what each is called. */
-export const TRACK = ['paid', 'sent', 'delivered']
+export const TRACK = ['paid', 'noted', 'nursery', 'out', 'delivered']
 export const STAGE_LABEL = {
   awaiting: 'Waiting for payment',
   paid: 'Paid',
-  sent: 'Sent to hub',
+  noted: 'Noted',
+  nursery: 'At nursery',
+  out: 'Out from nursery',
   delivered: 'Delivered',
   cancelled: 'Cancelled',
 }
 
 /** The one button's words, from the status the server says comes next. */
-export const BUTTON_LABEL = { packed: 'Sent to hub', delivered: 'Delivered' }
+export const BUTTON_LABEL = {
+  confirmed: 'Noted',
+  packed: 'At nursery',
+  shipped: 'Out from nursery',
+  delivered: 'Delivered',
+}
 export const buttonLabel = (shopNext) => BUTTON_LABEL[shopNext] ?? null
 
-/** Paid — Sent to hub — Delivered, each done, the current one, or still to come. */
+/** An order the shop hasn't noted yet: the dot, the count, "Still unseen". */
+export const isUnseen = (order) => order.stage === 'paid'
+
+/** Paid — Noted — At nursery — Out from nursery — Delivered: done, current, or to come. */
 export function stageTrack(stage) {
   const at = TRACK.indexOf(stage)
   return TRACK.map((key, index) => ({
@@ -138,9 +148,9 @@ export const ACTOR_LABEL = { payment: 'payment', admin: 'shop', customer: 'custo
 const STATUS_DONE = {
   awaiting_payment: 'Order started, waiting for payment',
   placed: 'Order placed',
-  confirmed: 'Confirmed',
-  packed: 'Sent to hub',
-  shipped: 'Sent to hub',
+  confirmed: 'Noted',
+  packed: 'At nursery',
+  shipped: 'Out from nursery',
   delivered: 'Delivered',
   cancelled: 'Cancelled',
 }
@@ -178,7 +188,7 @@ export function groupBoard(todayRows, unseenRows, today) {
   const todays = [...todayRows].filter((row) => indiaDay(row.placed_at) === today).sort(newestFirst)
   const onToday = new Set(todays.map((row) => row.public_id))
   const stillUnseen = unseenRows
-    .filter((row) => !onToday.has(row.public_id) && indiaDay(row.placed_at) < today && !row.seen_at)
+    .filter((row) => !onToday.has(row.public_id) && indiaDay(row.placed_at) < today && isUnseen(row))
     .sort(newestFirst)
   return { stillUnseen, today: todays }
 }
@@ -226,6 +236,14 @@ export function addressLines(order) {
 
 /* ---------------- asking first ---------------- */
 
+/** Each step's question, asked before the button does anything. */
+const STEP_ASK = {
+  confirmed: { title: (number) => `Mark ${number} as noted?`, yes: 'Yes, noted' },
+  packed: { title: (number) => `Has ${number} reached the nursery?`, yes: 'Yes, at nursery' },
+  shipped: { title: (number) => `Has ${number} left the nursery?`, yes: 'Yes, out from nursery' },
+  delivered: { title: (number) => `Was ${number} delivered?`, yes: 'Yes, delivered' },
+}
+
 /**
  * The confirm dialog's words for one of the shop's buttons: `to` is the status
  * the button sends, or "paid" for Mark paid, or "cancelled".
@@ -248,8 +266,9 @@ export function confirmText(order, to) {
       no: 'Not now',
     }
   }
-  const label = buttonLabel(to) ?? to
-  return { title: `Mark ${order.number} as ${label}?`, detail: who, yes: `Yes, ${label}`, no: 'Not now' }
+  const ask = STEP_ASK[to]
+  if (!ask) return { title: `Move ${order.number} on?`, detail: who, yes: 'Yes', no: 'Not now' }
+  return { title: ask.title(order.number), detail: who, yes: ask.yes, no: 'Not now' }
 }
 
 /* ---------------- WhatsApp ---------------- */
@@ -259,9 +278,12 @@ export function whatsappMessage(order) {
   const hi = `Hi ${firstName(order.contact_name)}`
   switch (order.stage) {
     case 'paid':
+    case 'noted':
       return `${hi}, thank you for your order ${order.number} from StomatalWorld. We are getting your plants ready.`
-    case 'sent':
-      return `${hi}, your StomatalWorld order ${order.number} is on its way.`
+    case 'nursery':
+      return `${hi}, the plants for your StomatalWorld order ${order.number} are ready at our nursery.`
+    case 'out':
+      return `${hi}, your StomatalWorld order ${order.number} is on its way to you.`
     case 'delivered':
       return `${hi}, your StomatalWorld order ${order.number} has been delivered. We hope you love your plants!`
     default:
