@@ -10,9 +10,10 @@ from app.schemas.common import Text
 # (/account/auth/verify/*), so a stolen session cannot quietly move an account
 # to someone else's address.
 
-# What a first order still needs. No email: only a verified mobile is required
-# to order (profile.missing says why).
-Missing = Literal["name", "phone", "address"]
+# What a first order still needs: a name, a proved contact and an address. The
+# contact is the mobile ("phone"), or for now a verified email ("email") while
+# the live shop cannot send mobile codes (profile.order_contact says why).
+Missing = Literal["name", "phone", "email", "address"]
 
 
 class ProfileRead(BaseModel):
@@ -30,6 +31,8 @@ class ProfileRead(BaseModel):
     # Everything a first order needs is in place; `missing` says what isn't.
     ready_to_order: bool
     missing: list[Missing]
+    # The contact a customer proves to order: "phone", or "email" for now.
+    order_contact: Literal["phone", "email"] = "phone"
 
 
 class ProfileUpdate(BaseModel):

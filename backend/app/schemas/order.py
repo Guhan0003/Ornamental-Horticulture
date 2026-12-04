@@ -23,7 +23,7 @@ ShopNext = Literal["confirmed", "packed", "shipped", "delivered"]
 # The status the Orders screen's "back one step" sends.
 ShopBack = Literal["placed", "confirmed", "packed", "shipped"]
 # What stands between the customer and placing the order.
-Blocker = Literal["name_required", "phone_required", "address_required", "cart_empty", "cart_problems"]
+Blocker = Literal["name_required", "phone_required", "email_required", "address_required", "cart_empty", "cart_problems"]
 
 
 # ---------------------------------------------------------------- checkout
@@ -66,6 +66,8 @@ class CheckoutPreview(BaseModel):
     total_minor: int
     currency: str
     payment_mode: str
+    # The contact the checkout asks to prove: "phone", or "email" for now.
+    contact_channel: Literal["phone", "email"] = "phone"
     # The address the preview used: the one asked for, or their default.
     address_id: int | None
     blockers: list[Blocker]

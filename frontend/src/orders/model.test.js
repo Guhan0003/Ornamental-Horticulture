@@ -235,7 +235,8 @@ test('each refusal from placing an order says what the page does', () => {
   assert.equal(placeRefusal(refusal('cart_problems', { preview: fresh, lines: [] })).kind, 'cart_problems')
   assert.equal(placeRefusal(refusal('cart_problems', { preview: fresh })).preview, fresh)
   assert.equal(placeRefusal(refusal('cart_empty')).kind, 'cart_empty')
-  assert.equal(placeRefusal(refusal('phone_required')).kind, 'phone')
+  assert.equal(placeRefusal(refusal('phone_required')).kind, 'contact')
+  assert.equal(placeRefusal(refusal('email_required')).kind, 'contact')
   assert.equal(placeRefusal(refusal('not_ready_to_order', { missing: ['name', 'address'] })).kind, 'name')
   assert.equal(placeRefusal(refusal('not_ready_to_order', { missing: ['address'] })).kind, 'address')
   assert.equal(placeRefusal(Object.assign(new Error('Address not found'), { status: 404, code: null })).kind, 'address_gone')
@@ -245,7 +246,8 @@ test('each refusal from placing an order says what the page does', () => {
 })
 
 test('the first section a blocker sends the customer to', () => {
-  assert.equal(firstBlockedSection(['phone_required', 'address_required']), 'phone')
+  assert.equal(firstBlockedSection(['phone_required', 'address_required']), 'contact')
+  assert.equal(firstBlockedSection(['email_required']), 'contact')
   assert.equal(firstBlockedSection(['name_required']), 'name')
   assert.equal(firstBlockedSection(['cart_problems']), 'review')
   assert.equal(firstBlockedSection([]), null)

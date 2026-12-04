@@ -6,9 +6,9 @@
  * customer and where on the site it is fixed. A gap the server adds later that
  * this file doesn't know is left out rather than shown without words.
  *
- * An email is not on it: to order, only a verified mobile is needed (the courier
- * rings it). An email is optional; confirmations go to it once it is verified,
- * and every order is on the account page either way.
+ * To order, a verified mobile is needed (the courier rings it). For now, while
+ * the live shop cannot send mobile codes, a verified email does instead, and the
+ * server asks for it as "email" (profile.order_contact on the server).
  */
 
 /** The overview's sections each item links to. AccountOverview gives them these ids. */
@@ -37,6 +37,12 @@ const ITEMS = {
     why: 'Needed to place an order: the courier rings it on the day of delivery.',
     href: `#${SECTION_IDS.phone}`,
   },
+  email: {
+    // For now, in place of the mobile, while the live shop cannot send mobile codes.
+    title: 'Verify your email',
+    why: 'Needed to place an order: we send your order updates there.',
+    href: `#${SECTION_IDS.email}`,
+  },
   address: {
     title: 'Add a delivery address',
     why: 'Where your plants will go.',
@@ -44,8 +50,15 @@ const ITEMS = {
   },
 }
 
-/** Every step the checklist can show, in the order the server lists them. */
-export const STEPS = Object.freeze(Object.keys(ITEMS))
+/** Every gap the checklist can put into words, in the order the server lists them. */
+export const KEYS = Object.freeze(['name', 'phone', 'email', 'address'])
+
+/** The checklist's three steps, in the order the server lists them. */
+export const STEPS = Object.freeze(['name', 'phone', 'address'])
+
+/** The steps for this profile: the contact step is the email while the server says so. */
+const stepsFor = (profile) =>
+  profile.order_contact === 'email' ? STEPS.map((key) => (key === 'phone' ? 'email' : key)) : STEPS
 
 /**
  * The checklist for a profile: `{items, done, total}`, or null when nothing is
@@ -54,12 +67,13 @@ export const STEPS = Object.freeze(Object.keys(ITEMS))
 export function checklist(profile) {
   if (!profile || profile.ready_to_order) return null
   const missing = Array.isArray(profile.missing) ? profile.missing : []
+  const steps = stepsFor(profile)
   const items = missing
-    .filter((key, index) => key in ITEMS && missing.indexOf(key) === index)
+    .filter((key, index) => steps.includes(key) && missing.indexOf(key) === index)
     .map((key) => ({ key, ...ITEMS[key] }))
   // `ready_to_order` false with nothing we can name: better no checklist than an empty one.
   if (!items.length) return null
-  return { items, done: STEPS.length - items.length, total: STEPS.length }
+  return { items, done: steps.length - items.length, total: steps.length }
 }
 
 /**

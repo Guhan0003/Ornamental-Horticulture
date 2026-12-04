@@ -193,7 +193,8 @@ export function forgetAttempt(storage) {
 /** Which part of the checkout page each blocker sends the customer to. */
 export const BLOCKER_SECTION = Object.freeze({
   name_required: 'name',
-  phone_required: 'phone',
+  phone_required: 'contact',
+  email_required: 'contact',
   address_required: 'address',
   cart_empty: 'review',
   cart_problems: 'review',
@@ -209,7 +210,7 @@ export const firstBlockedSection = (blockers = []) =>
  *   price_changed   show the new totals and ask again (preview is the fresh one)
  *   cart_problems   mark the lines (preview is the fresh one)
  *   cart_empty      the cart emptied meanwhile (another tab ordered it)
- *   phone / name / address    open that section
+ *   contact / name / address  open that section (contact: the mobile or email to prove)
  *   address_gone    the chosen address was deleted: choose again
  *   error           anything else: say it, keep everything as it is
  */
@@ -224,10 +225,15 @@ export function placeRefusal(error) {
     case 'cart_empty':
       return { kind: 'cart_empty', message }
     case 'phone_required':
-      return { kind: 'phone', message }
+    case 'email_required':
+      return { kind: 'contact', message }
     case 'not_ready_to_order': {
       const missing = detail.missing ?? []
-      const kind = missing.includes('name') ? 'name' : missing.includes('phone') ? 'phone' : 'address'
+      const kind = missing.includes('name')
+        ? 'name'
+        : missing.includes('phone') || missing.includes('email')
+          ? 'contact'
+          : 'address'
       return { kind, message }
     }
     default:

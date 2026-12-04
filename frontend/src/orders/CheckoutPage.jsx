@@ -60,7 +60,7 @@ export default function CheckoutPage() {
   const [placing, setPlacing] = useState(false)
   const [alert, setAlert] = useState(null)
   const [priceChange, setPriceChange] = useState(null)
-  const [open, setOpen] = useState({ name: false, phone: false, address: false })
+  const [open, setOpen] = useState({ name: false, contact: false, address: false })
   const reviewRef = useRef(null)
   const alertRef = useRef(null)
 
@@ -85,7 +85,7 @@ export default function CheckoutPage() {
         const fresh = await refreshPreview(wanted)
         setOpen({
           name: fresh.blockers.includes('name_required'),
-          phone: fresh.blockers.includes('phone_required'),
+          contact: fresh.blockers.includes('phone_required') || fresh.blockers.includes('email_required'),
           address: saved.length === 0,
         })
         setLoad({ status: 'ready', error: null })
@@ -133,6 +133,13 @@ export default function CheckoutPage() {
   }
 
   const phone = contactStatus(profile, 'phone')
+  const email = contactStatus(profile, 'email')
+  // The contact to prove: the mobile, or for now the email while the shop
+  // cannot send mobile codes (the server says which).
+  const channel = preview.contact_channel === 'email' ? 'email' : 'phone'
+  const contact = channel === 'email' ? email : phone
+  // While an email will do, a mobile already proved counts too.
+  const proved = contact.verified ? contact : channel === 'email' && phone.verified ? phone : null
   const nameMissing = !profile.name?.trim()
   const chosen = addresses.find((address) => address.id === addressId) ?? null
   const ready = preview.ready && chosen && !placing
@@ -205,7 +212,7 @@ export default function CheckoutPage() {
         cart.refresh().catch(() => {})
         return
       case 'name':
-      case 'phone':
+      case 'contact':
       case 'address':
         setOpen((current) => ({ ...current, [refusal.kind]: true }))
         setAlert(refusal.message)
@@ -237,22 +244,26 @@ export default function CheckoutPage() {
       )}
 
       <Section
-        id="checkout-phone"
-        title="Mobile number"
-        description="The courier rings this number on the day, so it is checked with a code."
+        id="checkout-contact"
+        title={channel === 'email' ? 'Email' : 'Mobile number'}
+        description={
+          channel === 'email'
+            ? 'We send your order updates here, so it is checked with a code. The courier rings the phone on your delivery address.'
+            : 'The courier rings this number on the day, so it is checked with a code.'
+        }
       >
-        {phone.verified ? (
+        {proved ? (
           <p className="acct-value__text">
-            {phone.shown} <span className="acct-badge acct-badge--ok">Verified</span>
+            {proved.shown} <span className="acct-badge acct-badge--ok">Verified</span>
           </p>
-        ) : open.phone ? (
+        ) : open.contact ? (
           <VerifyFlow
-            channel="phone"
+            channel={channel}
             current={null}
-            initial={verifyPrefill(phone, 'phone')}
-            onCancel={() => setOpen((current) => ({ ...current, phone: false }))}
+            initial={verifyPrefill(contact, channel)}
+            onCancel={() => setOpen((current) => ({ ...current, contact: false }))}
             onVerified={async () => {
-              setOpen((current) => ({ ...current, phone: false }))
+              setOpen((current) => ({ ...current, contact: false }))
               setAlert(null)
               await reloadProfile().catch(() => {})
             }}
@@ -262,9 +273,13 @@ export default function CheckoutPage() {
             <button
               type="button"
               className="acct-button acct-button--primary"
-              onClick={() => setOpen((current) => ({ ...current, phone: true }))}
+              onClick={() => setOpen((current) => ({ ...current, contact: true }))}
             >
-              {phone.value ? `Verify ${phone.shown}` : 'Add your mobile number'}
+              {contact.value
+                ? `Verify ${contact.shown}`
+                : channel === 'email'
+                  ? 'Add your email'
+                  : 'Add your mobile number'}
             </button>
           </div>
         )}
@@ -387,6 +402,7 @@ export default function CheckoutPage() {
 const BLOCKER_WORDS = {
   name_required: 'add your name',
   phone_required: 'verify your mobile number',
+  email_required: 'verify your email',
   address_required: 'add a delivery address',
   cart_empty: 'add some plants',
   cart_problems: 'sort out the plants marked above (Edit cart)',

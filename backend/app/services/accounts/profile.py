@@ -13,6 +13,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.models.customer import Address, User, UserConsent, UserIdentity, UserSession
 from app.schemas.account_profile import ProfileUpdate
 from app.services.accounts import addresses, consent
@@ -23,28 +24,52 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def order_contact() -> str:
+    """
+    The contact a customer proves to order: "phone", or "email" for now.
+
+    The courier rings a mobile, so a mobile proved with a code is the rule. But
+    while the live shop cannot send mobile codes (PHONE_OTP_PROVIDER is still
+    `console` in production, until WhatsApp is set up), nobody could prove one,
+    so nobody could order. Until then a verified email (or a verified mobile)
+    is enough, and the order takes its phone from the delivery address, which
+    always has one. Once a real mobile sender is set, this goes back to "phone"
+    by itself: nothing else to change.
+    """
+    if settings.is_production and settings.PHONE_OTP_PROVIDER == "console":
+        return "email"
+    return "phone"
+
+
+def has_order_contact(user: User) -> bool:
+    """Whether the customer has proved the contact `order_contact` asks for."""
+    phone = bool(user.phone_e164 and user.phone_verified_at)
+    if order_contact() == "phone":
+        return phone
+    return phone or bool(user.email and user.email_verified_at)
+
+
 def missing(db: Session, user: User) -> list[str]:
     """
     What still stands between this customer and a first order, in the order the
-    account page asks for it: a name, a mobile proved with a code, and a delivery
-    address. The courier needs all three, and rings the mobile on the day.
+    account page asks for it: a name, a proved contact, and a delivery address.
 
-    An email is not on the list. A customer may start with Google, an email or a
-    mobile, and the mobile is the one contact an order cannot do without. When
-    they also have a verified email, order confirmations are sent to it; either
-    way every order is on their account page.
+    The contact is a mobile proved with a code ("phone"); for now, while the live
+    shop cannot send mobile codes, a verified email will do instead ("email";
+    see `order_contact`). Every address has a phone the courier can ring.
     """
     gaps = []
     if not user.name.strip():
         gaps.append("name")
-    if not (user.phone_e164 and user.phone_verified_at):
-        gaps.append("phone")
+    if not has_order_contact(user):
+        gaps.append(order_contact())
     if addresses.count_live(db, user) == 0:
         gaps.append("address")
     return gaps
 
 
 PHONE_REQUIRED = "phone_required"
+EMAIL_REQUIRED = "email_required"
 NOT_READY_TO_ORDER = "not_ready_to_order"
 
 
@@ -66,6 +91,15 @@ def ensure_can_order(db: Session, user: User) -> None:
             detail={
                 "code": PHONE_REQUIRED,
                 "message": "Add and verify your mobile number to place an order.",
+                "missing": gaps,
+            },
+        )
+    if "email" in gaps:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": EMAIL_REQUIRED,
+                "message": "Verify your email to place an order.",
                 "missing": gaps,
             },
         )
@@ -114,6 +148,7 @@ def read(db: Session, user: User) -> dict:
         "consent_required": consent_required(db, user),
         "ready_to_order": not gaps,
         "missing": gaps,
+        "order_contact": order_contact(),
     }
 
 

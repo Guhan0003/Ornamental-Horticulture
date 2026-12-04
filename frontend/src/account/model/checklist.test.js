@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   FIRST_ADDRESS_HREF,
+  KEYS,
   SECTION_IDS,
   STEPS,
   checklist,
@@ -93,7 +94,16 @@ test('not ready, but nothing nameable: no empty checklist', () => {
 
 const schema = readServerFile('schemas/account_profile.py')
 
-test('the steps are the ones the server can name', { skip: !schema && 'no backend here' }, () => {
+test('the gaps are the ones the server can name', { skip: !schema && 'no backend here' }, () => {
   const literal = /^Missing = Literal\[(.*)\]$/m.exec(schema)[1]
-  assert.deepEqual([...literal.matchAll(/"([^"]+)"/g)].map((m) => m[1]), [...STEPS])
+  assert.deepEqual([...literal.matchAll(/"([^"]+)"/g)].map((m) => m[1]), [...KEYS])
+})
+
+test('while the server orders by email, the contact step asks for the email', () => {
+  const list = checklist({ ready_to_order: false, missing: ['email', 'address'], order_contact: 'email' })
+  assert.deepEqual(list.items.map((item) => item.key), ['email', 'address'])
+  assert.equal(list.items[0].href, `#${SECTION_IDS.email}`)
+  assert.equal(contactChannel(list.items[0].key), 'email')
+  assert.equal(list.done, 1)
+  assert.equal(list.total, 3)
 })

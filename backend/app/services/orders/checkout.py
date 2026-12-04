@@ -37,6 +37,7 @@ CART_EMPTY = "cart_empty"
 CART_PROBLEMS = "cart_problems"
 PRICE_CHANGED = "price_changed"
 PHONE_REQUIRED = profile.PHONE_REQUIRED
+EMAIL_REQUIRED = profile.EMAIL_REQUIRED
 ADDRESS_REQUIRED = "address_required"
 NAME_REQUIRED = "name_required"
 
@@ -163,8 +164,8 @@ def _build_preview(db: Session, user: User, items: list[CartItem], address: Addr
     blockers = []
     if not user.name.strip():
         blockers.append(NAME_REQUIRED)
-    if not (user.phone_e164 and user.phone_verified_at):
-        blockers.append(PHONE_REQUIRED)
+    if not profile.has_order_contact(user):
+        blockers.append(EMAIL_REQUIRED if profile.order_contact() == "email" else PHONE_REQUIRED)
     if address is None:
         blockers.append(ADDRESS_REQUIRED)
     if not lines:
@@ -175,6 +176,9 @@ def _build_preview(db: Session, user: User, items: list[CartItem], address: Addr
         "lines": [_public(line) for line in lines],
         **_totals(lines),
         "payment_mode": payment_mode(),
+        # Which contact the checkout asks to prove: "phone", or "email" while
+        # the live shop cannot send mobile codes (profile.order_contact).
+        "contact_channel": profile.order_contact(),
         "address_id": address.id if address else None,
         "blockers": blockers,
         "ready": not blockers,
@@ -224,7 +228,7 @@ def place(
     new: the same idempotency key again returns the order it made the first time.
 
     Refusals, in the order they are checked:
-      409 phone_required / not_ready_to_order   the account isn't ready (profile.ensure_can_order)
+      409 phone_required / email_required / not_ready_to_order   the account isn't ready (profile.ensure_can_order)
       404 address not found                     not theirs, or deleted
       409 cart_empty
       409 cart_problems                         with the lines that can't be ordered as they are
@@ -292,7 +296,9 @@ def place(
         delivery_fee_minor=fresh["delivery_fee_minor"],
         total_minor=fresh["total_minor"],
         contact_name=user.name.strip(),
-        contact_phone=user.phone_e164,
+        # Their proved mobile, or else the delivery address's phone (while an
+        # order can be placed with a verified email; profile.order_contact).
+        contact_phone=user.phone_e164 if user.phone_verified_at and user.phone_e164 else address.recipient_phone,
         contact_email=user.email if user.email and user.email_verified_at else None,
         recipient_name=address.recipient_name,
         recipient_phone=address.recipient_phone,
