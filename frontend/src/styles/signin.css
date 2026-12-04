@@ -6,6 +6,7 @@
    its own use light-dark() for the same reason.
    ========================================================================== */
 
+.account-menu,
 .account-button,
 .signin-sheet,
 .signin-page,
@@ -19,14 +20,16 @@
 
 /* ---------------- the account button ---------------- */
 
-/* At the very top of the page, scrolling away with it. On the home page the
-   corner is empty above the centred name; the search icon and the sort menu
-   are well below it, in the row over the cards. */
-.account-button {
-  position: absolute;
+.account-menu {
+  position: relative;
   z-index: 2;
-  top: var(--si-top);
-  right: var(--si-edge);
+}
+
+/* The button lives inside the glass bar, so it is no longer pinned to the
+   corner on its own. */
+.account-button {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -105,21 +108,103 @@
   stroke-width: 2;
 }
 
-/* A plant's page on a phone: the photo counter has the top right corner, so the
-   button goes directly under it, the way the photo note sits under the brand
-   pill on the left. With a single photo there is no counter, and it moves up. */
-@media (max-width: 899px) {
-  body.is-plant:has(.pl-count) .account-button {
-    top: calc(3.45rem + env(safe-area-inset-top));
+/* The menu under the initial. A paper card, nothing louder than the shop. */
+.account-menu__panel {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 0.5rem);
+  right: 0;
+  width: min(16rem, calc(100vw - 2rem));
+  padding: 0.45rem;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--bg-2) 94%, transparent);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  box-shadow: 0 18px 50px rgba(12, 31, 20, 0.12);
+  animation: si-menu 0.18s var(--si-ease) both;
+}
+
+.account-menu__name,
+.account-menu__email {
+  margin: 0;
+  padding: 0.45rem 0.7rem 0;
+  overflow-wrap: anywhere;
+}
+
+.account-menu__name {
+  font-family: 'Fraunces', Georgia, serif;
+  font-size: 1.05rem;
+  font-weight: 400;
+  line-height: 1.25;
+}
+
+.account-menu__email {
+  padding-bottom: 0.45rem;
+  color: var(--ink-dim);
+  font-size: 0.78rem;
+}
+
+.account-menu__nav {
+  display: flex;
+  flex-direction: column;
+  padding-top: 0.3rem;
+  border-top: 1px solid var(--line);
+}
+
+.account-menu__item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0.4rem 0.7rem;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.92rem;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.account-menu__item[aria-current='page'] {
+  background: var(--si-soft);
+}
+
+.account-menu__item--out {
+  margin-top: 0.2rem;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 10px 10px;
+  color: var(--ink-dim);
+}
+
+.account-menu__item:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+@media (hover: hover) {
+  .account-menu__item:not(:disabled):hover {
+    background: var(--si-soft);
+    color: var(--ink);
   }
 }
 
-/* On a wide screen the photo is the left half, and the button sits over the
-   empty top of the words on the right. */
-@media (min-width: 900px) {
-  body.is-plant .account-button {
-    top: 1.5rem;
-    right: 1.5rem;
+.account-menu__item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+@keyframes si-menu {
+  from {
+    opacity: 0;
+    transform: translateY(-0.35rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
   }
 }
 

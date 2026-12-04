@@ -84,7 +84,8 @@ body.is-plant {
   z-index: 2;
   top: calc(1rem + env(safe-area-inset-top));
   left: 1rem;
-  display: inline-flex;
+  /* The glass bar at the top of every page carries the name now. */
+  display: none;
   align-items: center;
   gap: 0.45rem;
   padding: 0.45rem 0.85rem 0.45rem 0.6rem;
@@ -211,8 +212,8 @@ body.is-plant {
 .pl-note {
   position: absolute;
   z-index: 3;
-  /* Directly under the brand pill, in the same corner. */
-  top: calc(3.45rem + env(safe-area-inset-top));
+  /* Just under the glass bar that runs across the top. */
+  top: calc(5.1rem + env(safe-area-inset-top));
   left: 1rem;
   animation: pl-fade 0.8s 0.45s var(--pl-ease) both;
 }
@@ -329,7 +330,7 @@ body.is-plant {
 .pl-count {
   position: absolute;
   z-index: 2;
-  top: calc(1rem + env(safe-area-inset-top));
+  top: calc(5.1rem + env(safe-area-inset-top));
   right: 1rem;
   padding: 0.45rem 0.8rem;
   border-radius: 999px;
@@ -1368,12 +1369,12 @@ body.is-plant {
   }
 
   .pl-note {
-    top: 3.95rem;
+    top: 5.4rem;
     left: 1.5rem;
   }
 
   .pl-count {
-    top: 1.5rem;
+    top: 5.4rem;
     right: 1.5rem;
   }
 

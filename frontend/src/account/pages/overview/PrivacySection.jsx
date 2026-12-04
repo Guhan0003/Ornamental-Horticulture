@@ -1,5 +1,5 @@
-import { useId, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useId, useRef, useState } from 'react'
+import { Link, useLocation } from 'react-router-dom'
 import { deleteAccount, downloadMyData, signOutEverywhere } from '../../accountApi.js'
 import { saveBlob } from '../../model/download.js'
 import { DELETE_WORD, isDeleteConfirmed } from '../../model/profile.js'
@@ -12,8 +12,15 @@ import { useLeave } from '../parts/leaving.js'
  * it, signing out every device, and deleting the account.
  */
 export default function PrivacySection() {
+  const { hash } = useLocation()
+  // The account menu's "Settings" comes here (/account#settings).
+  useEffect(() => {
+    if (hash === '#settings') document.getElementById('settings')?.scrollIntoView({ block: 'start' })
+  }, [hash])
+
   return (
     <Section
+      id="settings"
       title="Privacy and your data"
       description={
         <>

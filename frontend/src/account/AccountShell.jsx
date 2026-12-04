@@ -1,5 +1,6 @@
 import '../styles/signin.css'
 import { Suspense, lazy, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useLocation } from 'react-router-dom'
 import AccountButton from './AccountButton.jsx'
 import { restoreSession } from './accountApi.js'
@@ -31,6 +32,7 @@ export default function AccountShell() {
   const { signIn } = useSession()
   const notice = useNotice()
   const buttonRef = useRef(null)
+  const accountSlot = useAccountSlot(pathname)
 
   useEffect(() => {
     restoreOnce()
@@ -56,7 +58,9 @@ export default function AccountShell() {
 
   return (
     <>
-      {!onLogin && <AccountButton ref={buttonRef} onIntent={loadSheet} />}
+      {!onLogin &&
+        accountSlot &&
+        createPortal(<AccountButton ref={buttonRef} onIntent={loadSheet} />, accountSlot)}
 
       {sheetWanted && (
         <Suspense fallback={null}>
@@ -70,4 +74,17 @@ export default function AccountShell() {
       </p>
     </>
   )
+}
+
+/**
+ * The right-hand slot in the glass bar, once that bar is on the page. Looked up
+ * again on every page change: the bar is not drawn under /admin, so coming back
+ * from there is a new slot.
+ */
+function useAccountSlot(pathname) {
+  const [node, setNode] = useState(null)
+  useEffect(() => {
+    setNode(document.getElementById('topbar-account'))
+  }, [pathname])
+  return node
 }

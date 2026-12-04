@@ -1,6 +1,7 @@
 import { Suspense, lazy, useEffect } from 'react'
 import { Routes, Route } from 'react-router-dom'
 import Home from './pages/Home.jsx'
+import SiteMark from './components/SiteMark.jsx'
 import OrderPage from './pages/OrderPage.jsx'
 import PlantPage from './pages/PlantPage.jsx'
 import NotFound from './pages/NotFound.jsx'
@@ -126,6 +127,8 @@ export default function App() {
 
       {/* the shop's own footer under every public page; hidden in the admin */}
       <SiteFooter />
+
+      <SiteMark />
 
       {/* bottom-left contact button on every public page; hidden in the admin */}
       <ContactButton />

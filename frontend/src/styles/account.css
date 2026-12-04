@@ -117,10 +117,10 @@ body.is-admin {
   line-height: 1.6;
 }
 
-/* A section a link lands on shouldn't end up under the top of the screen. */
+/* A section a link lands on shouldn't end up under the glass bar at the top. */
 .acct-anchor,
 .acct-section {
-  scroll-margin-top: 1.5rem;
+  scroll-margin-top: 6.5rem;
 }
 
 .acct-field-row {
