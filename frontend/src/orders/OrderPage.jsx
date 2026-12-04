@@ -20,9 +20,7 @@ import {
   waitingForPayment,
 } from './model.js'
 
-// After PayU: a look every 5 seconds, for 3 minutes at most.
-const WATCH_EVERY_MS = 5000
-const WATCH_LOOKS = 36
+import { PAYU_WATCH_EVERY_MS, PAYU_WATCH_LOOKS, clearPayuLeft, payuLeftAt } from './payu.js'
 
 /**
  * /orders/:id — one order: its number and when it was placed (in India), where it
@@ -46,6 +44,8 @@ export default function OrderPage() {
 
   // Back from PayU's page (?from=payment): say how it went, from the order as the
   // server has it now, then drop the marker so a reload doesn't say it again.
+  // Pressing Back or refreshing after Pay was clicked is the same wait: the
+  // browser remembers that they left for PayU, and each look asks PayU.
   const backFromPayment = search.get('from') === 'payment'
   const [watching, setWatching] = useState(false)
   useEffect(() => {
@@ -54,6 +54,14 @@ export default function OrderPage() {
     setWatching(waitingForPayment(order.data))
     setSearch({}, { replace: true })
   }, [backFromPayment, order.data, setSearch])
+  useEffect(() => {
+    if (!order.data || payuLeftAt(id) == null) return
+    if (!waitingForPayment(order.data)) {
+      clearPayuLeft(id)
+      return
+    }
+    setWatching(true)
+  }, [order.data, id])
 
   // Back from PayU with no word yet (a UPI payment still going through, say):
   // look again every few seconds for a while, so the customer sees it land
@@ -64,11 +72,15 @@ export default function OrderPage() {
     let looks = 0
     const timer = setInterval(() => {
       looks += 1
-      if (looks > WATCH_LOOKS) setWatching(false)
-      else reload({ quiet: true })
-    }, WATCH_EVERY_MS)
+      if (looks > PAYU_WATCH_LOOKS) {
+        // Drop the flag or the next order payload starts this wait again,
+        // and Pay stays hidden.
+        clearPayuLeft(id)
+        setWatching(false)
+      } else reload({ quiet: true })
+    }, PAYU_WATCH_EVERY_MS)
     return () => clearInterval(timer)
-  }, [watching, reload])
+  }, [watching, reload, id])
   useEffect(() => {
     if (!watching || !order.data || waitingForPayment(order.data)) return
     setWatching(false)

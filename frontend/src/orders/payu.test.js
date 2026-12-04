@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { returnNotice } from './model.js'
-import { submitPayu } from './payu.js'
+import { clearPayuLeft, markPayuLeft, payuLeftAt, submitPayu } from './payu.js'
 
 /** Just enough of a document to build and submit a form. */
 function fakeDocument() {
@@ -39,6 +39,27 @@ test('PayU gets every signed field, exactly as the server sent it', () => {
       ['hidden', 'phone', ''],
     ],
   )
+})
+
+test('leaving for PayU is remembered until the payment is settled', () => {
+  const store = new Map()
+  const sessionStorage = {
+    setItem: (key, value) => store.set(key, value),
+    getItem: (key) => (store.has(key) ? store.get(key) : null),
+    removeItem: (key) => store.delete(key),
+  }
+  const previous = globalThis.sessionStorage
+  globalThis.sessionStorage = sessionStorage
+  try {
+    assert.equal(payuLeftAt('order-1'), null)
+    markPayuLeft('order-1')
+    assert.ok(payuLeftAt('order-1') > 0)
+    assert.equal(payuLeftAt('order-2'), null)
+    clearPayuLeft('order-1')
+    assert.equal(payuLeftAt('order-1'), null)
+  } finally {
+    globalThis.sessionStorage = previous
+  }
 })
 
 test('back from PayU, the order page says how it went, from the order itself', () => {

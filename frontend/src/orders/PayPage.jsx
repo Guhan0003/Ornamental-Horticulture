@@ -10,7 +10,14 @@ import {
 import { AccountPage, LoadError, Section, Skeleton } from '../account/pages/parts/Layout.jsx'
 import { usePageTitle } from '../account/pages/parts/hooks.js'
 import { formatCountdown, money, secondsUntil } from './model.js'
-import { submitPayu } from './payu.js'
+import {
+  PAYU_WATCH_EVERY_MS,
+  PAYU_WATCH_LOOKS,
+  clearPayuLeft,
+  markPayuLeft,
+  payuLeftAt,
+  submitPayu,
+} from './payu.js'
 
 const HOSTED_BY = { payu: 'PayU', razorpay: 'Razorpay' }
 
@@ -40,6 +47,9 @@ export default function PayPage() {
   const [failed, setFailed] = useState(false)
   const [message, setMessage] = useState(null)
   const [left, setLeft] = useState(null)
+  // Set once they have been sent to PayU. Back or refresh then asks PayU,
+  // and the order is confirmed only when PayU says the money arrived.
+  const [checking, setChecking] = useState(() => payuLeftAt(id) != null)
 
   // The test page opens its attempt straight away; a real provider's attempt is
   // opened only when "Pay" is pressed, because PayU takes each txnid once.
@@ -65,22 +75,78 @@ export default function PayPage() {
     }
   }, [open])
 
-  // Back from PayU's page with the browser's Back button: this page comes out
-  // of the back-forward cache as it was left, "Opening PayU…" and all.
+  // A blocked form post never leaves this page, and nothing is thrown, so the
+  // button would stay on "Opening PayU…". Say so instead.
+  useEffect(() => {
+    const blocked = (event) => {
+      const directive = event.effectiveDirective || event.violatedDirective || ''
+      if (!directive.startsWith('form-action')) return
+      clearPayuLeft(id)
+      setChecking(false)
+      setBusy(null)
+      setMessage('PayU’s page didn’t open. Nothing was charged. Please try again.')
+    }
+    document.addEventListener('securitypolicyviolation', blocked)
+    return () => document.removeEventListener('securitypolicyviolation', blocked)
+  }, [id])
+
+  // Back from PayU, or a refresh after Pay was pressed. The page comes back as
+  // it was left ("Opening PayU…"); drop that and ask PayU what happened.
   useEffect(() => {
     const shown = (event) => {
-      if (!event.persisted) return
+      if (!event.persisted && payuLeftAt(id) == null) return
       setBusy(null)
+      if (payuLeftAt(id) != null) setChecking(true)
       getOrder(id)
         .then((fresh) => {
           setOrder(fresh)
           setFailed(fresh.payment_status === 'failed')
+          if (fresh.payment_status === 'paid' || fresh.payment_status === 'failed') clearPayuLeft(id)
         })
         .catch(() => {})
     }
     window.addEventListener('pageshow', shown)
     return () => window.removeEventListener('pageshow', shown)
   }, [id])
+
+  // While they may have paid and then come back: keep asking. Paid sends them
+  // to the order. Failed lets them try again. Still no word: say so, and only
+  // then offer another payment. A second charge is not started during this.
+  useEffect(() => {
+    if (!checking) return
+    let looks = 0
+    let gone = false
+    const look = () => {
+      looks += 1
+      if (looks > PAYU_WATCH_LOOKS) {
+        if (!gone) {
+          clearPayuLeft(id)
+          setChecking(false)
+          setMessage(
+            'We haven’t had word of your payment yet. If money left your account, your order will confirm on its own. If you didn’t finish on PayU, you can pay again.',
+          )
+        }
+        return
+      }
+      getOrder(id)
+        .then((fresh) => {
+          if (gone) return
+          setOrder(fresh)
+          setFailed(fresh.payment_status === 'failed')
+          if (fresh.payment_status === 'paid' || fresh.payment_status === 'failed') {
+            clearPayuLeft(id)
+            setChecking(false)
+          }
+        })
+        .catch(() => {})
+    }
+    look()
+    const timer = setInterval(look, PAYU_WATCH_EVERY_MS)
+    return () => {
+      gone = true
+      clearInterval(timer)
+    }
+  }, [checking, id])
 
   // How long the order still waits for its payment, ticking once a second.
   useEffect(() => {
@@ -125,7 +191,9 @@ export default function PayPage() {
     try {
       const attempt = await startPayment(id)
       if (attempt.mode === 'payu') {
-        // Leaves the shop for PayU's page; "Opening PayU…" stays until it does.
+        // The browser leaves for PayU's page and stays there until they pay
+        // or cancel. "Opening PayU…" is only the moment before that navigation.
+        markPayuLeft(id)
         submitPayu(attempt.action, attempt.fields)
         return
       }
@@ -143,6 +211,8 @@ export default function PayPage() {
         })
       }
     } catch (error) {
+      clearPayuLeft(id)
+      setChecking(false)
       if (gone(error)) return
       setMessage(error.message)
     }
@@ -255,14 +325,20 @@ export default function PayPage() {
         )}
         {alert}
         <div className="acct-actions ord-pay-actions">
-          <button
-            type="button"
-            className="acct-button acct-button--primary"
-            disabled={Boolean(busy) || expired}
-            onClick={payHosted}
-          >
-            {busy === 'hosted' ? `Opening ${hostedBy}…` : failed ? `Try again · ${amount}` : `Pay ${amount}`}
-          </button>
+          {checking ? (
+            <p className="acct-hint ord-checking" role="status">
+              Checking your payment…
+            </p>
+          ) : (
+            <button
+              type="button"
+              className="acct-button acct-button--primary"
+              disabled={Boolean(busy) || expired}
+              onClick={payHosted}
+            >
+              {busy === 'hosted' ? `Opening ${hostedBy}…` : failed ? `Try again · ${amount}` : `Pay ${amount}`}
+            </button>
+          )}
           {cancelButton}
         </div>
         <p className="acct-hint ord-pay-hint">

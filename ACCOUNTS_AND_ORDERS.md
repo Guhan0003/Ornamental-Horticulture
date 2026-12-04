@@ -92,7 +92,7 @@ the account page either way.
 `https://accounts.google.com/gsi/client` in `script-src`, `frame-src` and `style-src`.
 Razorpay, if it is switched on later, needs `https://checkout.razorpay.com` in `script-src`
 and `frame-src`, and `https://api.razorpay.com` in `connect-src`. PayU is a top-level
-form POST, so `form-action` allows `https://test.payu.in` and `https://secure.payu.in`.
+form POST, so `form-action` allows `https://test.payu.in/`, `https://secure.payu.in/` and `https://*.payu.in/`. The trailing slash matters: without it Chrome matches only the host's root and blocks the post to `/_payment`.
 
 **Cart.** A guest's cart lives on the phone, exactly where My list lives now; My list
 *becomes* the cart (same store, same limits, same rules file). At sign-in the phone's
