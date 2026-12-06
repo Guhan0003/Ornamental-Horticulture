@@ -16,6 +16,7 @@ import {
   orderPaymentWords,
   progressSteps,
   returnNotice,
+  STILL_NO_WORD,
   statusWords,
   waitingForPayment,
 } from './model.js'
@@ -74,9 +75,11 @@ export default function OrderPage() {
       looks += 1
       if (looks > PAYU_WATCH_LOOKS) {
         // Drop the flag or the next order payload starts this wait again,
-        // and Pay stays hidden.
+        // and Pay stays hidden. "Pay now" comes back, so say plainly not to
+        // pay twice if the money has already gone.
         clearPayuLeft(id)
         setWatching(false)
+        setNotice(STILL_NO_WORD)
       } else reload({ quiet: true })
     }, PAYU_WATCH_EVERY_MS)
     return () => clearInterval(timer)

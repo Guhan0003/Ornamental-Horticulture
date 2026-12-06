@@ -57,7 +57,7 @@ export default function Catalogue({ plants, failed, onRetry }) {
   const [order, setOrder] = useState(rememberedOrder)
   const [searching, setSearching] = useState(false)
   const [query, setQuery] = useState('')
-  const [stuck, setStuck] = useState(false)
+  const [rowStuck, setStuck] = useState(false)
   const sentinelRef = useRef(null)
   const barSearchRef = useRef(null)
   const jumpSearchRef = useRef(null)
@@ -69,6 +69,9 @@ export default function Catalogue({ plants, failed, onRetry }) {
     () => (grouped ? groupPlants(sorted) : []),
     [grouped, sorted],
   )
+  // The row is only stuck while it is there: a search down to one family has
+  // no row, and then the search goes back beside the sort menu.
+  const stuck = rowStuck && grouped && sections.length > 1
 
   const chooseOrder = (value) => {
     setOrder(value)
@@ -178,7 +181,9 @@ export default function Catalogue({ plants, failed, onRetry }) {
 
       {plants?.length > 1 && (
         <div className="shop__bar">
-          {searching ? (
+          {/* Once the row below has stuck, an open search lives there instead:
+              this one is off screen, and focusing it would scroll back up. */}
+          {searching && !stuck ? (
             <div className="shop__search">
               <svg className="shop__search-icon" viewBox="0 0 24 24" aria-hidden="true">
                 <circle cx="11" cy="11" r="6.5" />
@@ -257,6 +262,7 @@ export default function Catalogue({ plants, failed, onRetry }) {
                         aria-label="Search plants"
                         autoComplete="off"
                         spellCheck="false"
+                        autoFocus
                         value={query}
                         onChange={(event) => setQuery(event.target.value)}
                         onKeyDown={(event) => event.key === 'Escape' && closeSearch()}

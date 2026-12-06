@@ -1,7 +1,8 @@
 // Run with `npm test`. PayU's form post and what the order page says on the way back.
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { returnNotice } from './model.js'
+import { returnNotice, STILL_NO_WORD } from './model.js'
 import { clearPayuLeft, markPayuLeft, payuLeftAt, submitPayu } from './payu.js'
 
 /** Just enough of a document to build and submit a form. */
@@ -72,4 +73,22 @@ test('back from PayU, the order page says how it went, from the order itself', (
   assert.match(returnNotice({ ...order, status: 'awaiting_payment', payment_status: 'pending' }), /haven’t had word/)
   assert.match(returnNotice({ ...order, status: 'cancelled', payment_status: 'paid' }), /we’ll refund it/)
   assert.match(returnNotice({ ...order, status: 'cancelled', payment_status: 'pending' }), /cancelled before/)
+})
+
+test('after the page stops checking, it says not to pay twice', () => {
+  assert.match(STILL_NO_WORD, /don’t pay again/)
+})
+
+test('both hosts let the shop post to any PayU address, redirects included', () => {
+  for (const file of ['customHttp.yml', 'vercel.json']) {
+    const text = readFileSync(new URL(`../../../${file}`, import.meta.url), 'utf8')
+    const formAction = text.match(/form-action ([^;]*);/)?.[1] ?? ''
+    const sources = formAction.split(' ')
+    assert.ok(sources.includes("'self'"), file)
+    assert.ok(sources.includes('https://*.payu.in/'), file)
+  }
+  const [amplify, vercel] = ['customHttp.yml', 'vercel.json'].map(
+    (file) => readFileSync(new URL(`../../../${file}`, import.meta.url), 'utf8').match(/form-action ([^;]*);/)?.[1],
+  )
+  assert.equal(amplify, vercel)
 })

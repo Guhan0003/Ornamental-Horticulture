@@ -288,3 +288,7 @@ export function returnNotice(order) {
   if (order.status === 'cancelled') return 'This order was cancelled before the payment went through.'
   return 'We haven’t had word of your payment yet. If money left your account, it will show here shortly.'
 }
+
+/** Said when the order page has stopped checking and PayU still hasn't told us. */
+export const STILL_NO_WORD =
+  'PayU still hasn’t told us about this payment. If money left your account, please don’t pay again: message us on WhatsApp and we’ll check it for you.'
