@@ -69,9 +69,9 @@ def tasks(db_session):
     return list(db_session.scalars(select(AfterPaymentTask).order_by(AfterPaymentTask.id)))
 
 
-def paid_by_payu(shop, headers, order, **extra):
+def paid_by_payu(shop, payu, headers, order, **extra):
     started = start(shop, headers, order)
-    back = come_back(shop, reply_to(started, **{**PAYU_EXTRAS, **extra}))
+    back = come_back(shop, payu.knows(reply_to(started, **{**PAYU_EXTRAS, **extra})))
     assert back.status_code == 303
     return started
 
@@ -82,7 +82,7 @@ def paid_by_payu(shop, headers, order, **extra):
 def test_a_payu_payment_writes_one_record_with_everything(shop, customer, payu, db_session, outbox):
     asha, headers = customer()
     order = placed(shop, asha, headers, quantity=2)
-    started = paid_by_payu(shop, headers, order)
+    started = paid_by_payu(shop, payu, headers, order)
 
     [record] = records(db_session)
     [payment] = db_session.scalars(select(Payment)).all()
@@ -194,7 +194,7 @@ def test_the_record_says_how_the_payment_was_confirmed(shop, customer, payu, db_
     order = placed(shop, asha, headers)
     started = start(shop, headers, order)
     if via == "webhook":
-        body = "&".join(f"{k}={v}" for k, v in reply_to(started, **PAYU_EXTRAS).items()).encode()
+        body = "&".join(f"{k}={v}" for k, v in payu.knows(reply_to(started, **PAYU_EXTRAS)).items()).encode()
         assert shop.client.post(WEBHOOK, content=body, headers=FORM).status_code == 200
     else:
         payu.says(started["fields"]["txnid"], amount=started["fields"]["amount"], mihpayid="31543818901")
@@ -250,7 +250,7 @@ def test_money_the_shop_collects_by_hand_is_recorded_too(shop, customer, db_sess
 
 def test_the_database_refuses_to_change_or_delete_a_record(shop, customer, payu, db_session, outbox):
     asha, headers = customer()
-    paid_by_payu(shop, headers, placed(shop, asha, headers))
+    paid_by_payu(shop, payu, headers, placed(shop, asha, headers))
     [record] = records(db_session)
 
     for change in (
@@ -365,7 +365,7 @@ def test_a_failed_email_is_tried_again_until_it_goes(shop, customer, payu, db_se
     asha, headers = customer()
     order = placed(shop, asha, headers)
     outbox.fail = True
-    paid_by_payu(shop, headers, order)
+    paid_by_payu(shop, payu, headers, order)
 
     # The payment is saved and the order paid, whatever the email did.
     assert read(shop, headers, order)["payment_status"] == "paid"
@@ -394,7 +394,7 @@ def test_a_task_that_keeps_failing_stops_and_the_shop_can_retry_it(shop, custome
     asha, headers = customer()
     order = placed(shop, asha, headers)
     outbox.fail = True
-    paid_by_payu(shop, headers, order)
+    paid_by_payu(shop, payu, headers, order)
 
     for _ in range(after_payment.MAX_ATTEMPTS):
         db_session.execute(
@@ -423,7 +423,7 @@ def test_two_runners_never_both_run_a_task(shop, customer, payu, db_session, out
     asha, headers = customer()
     order = placed(shop, asha, headers)
     outbox.fail = True
-    paid_by_payu(shop, headers, order)
+    paid_by_payu(shop, payu, headers, order)
     [task] = tasks(db_session)
     now = datetime.now(timezone.utc) + timedelta(hours=7)
 
@@ -434,7 +434,7 @@ def test_two_runners_never_both_run_a_task(shop, customer, payu, db_session, out
 def test_a_task_for_an_action_that_no_longer_exists_fails_plainly(shop, customer, payu, db_session, outbox, monkeypatch):
     monkeypatch.setitem(after_payment.TRIGGERS, after_payment.ORDER_PAID, ("email_order_received", "gone_action"))
     asha, headers = customer()
-    paid_by_payu(shop, headers, placed(shop, asha, headers))
+    paid_by_payu(shop, payu, headers, placed(shop, asha, headers))
     by_action = {task.action: task for task in tasks(db_session)}
     assert by_action["email_order_received"].status == "done"
     assert by_action["gone_action"].status == "failed"
@@ -458,7 +458,7 @@ def test_every_trigger_names_only_actions_that_exist():
 def test_the_dashboard_shows_records_and_each_attempts_record(shop, customer, payu, db_session, outbox):
     asha, headers = customer()
     order = placed(shop, asha, headers)
-    paid_by_payu(shop, headers, order)
+    paid_by_payu(shop, payu, headers, order)
 
     assert shop.client.get(f"{ADMIN_PAYMENTS}/records").status_code == 401
     [record] = shop.client.get(f"{ADMIN_PAYMENTS}/records", headers=shop.admin).json()
@@ -491,7 +491,7 @@ def test_deleting_the_account_blanks_the_records_contact_and_keeps_the_money(
     )
     db_session.commit()
     read(shop, headers, order)
-    come_back(shop, reply_to(started, **PAYU_EXTRAS))
+    come_back(shop, payu.knows(reply_to(started, **PAYU_EXTRAS)))
     [before] = records(db_session)
     kept = (before.amount_minor, before.bank_ref, before.customer_name, before.city, before.state, before.pincode)
     assert before.line1 and before.customer_phone

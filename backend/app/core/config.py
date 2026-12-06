@@ -318,6 +318,13 @@ class Settings(BaseSettings):
                     "is development. Live money must not move from a dev machine. "
                     "Set PAYU_MODE=test, or stay on PAYMENT_PROVIDER=none."
                 )
+            if self.is_production and not self.PUBLIC_API_URL.startswith("https://"):
+                raise ValueError(
+                    "PAYMENT_PROVIDER is 'payu' in production, but PUBLIC_API_URL is not "
+                    "an https:// address. PayU posts the customer back to it; without it "
+                    "the address is guessed from the request, which behind a proxy can be "
+                    "wrong. Set PUBLIC_API_URL=https://api.stomatalworld.app."
+                )
             return self
 
         self._require_keys("PAYMENT_PROVIDER", RAZORPAY_KEYS)

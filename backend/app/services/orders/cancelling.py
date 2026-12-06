@@ -40,6 +40,11 @@ EXPIRED_NOTE = "Payment wasn't completed within 30 minutes, so the order was can
 # recorded, for a refund (payments.REFUND_AFTER_CANCEL).
 CHECK_GRACE = timedelta(minutes=30)
 
+# A customer may press Pay near the end of the window. An attempt opened this
+# recently is left to finish (within CHECK_GRACE) even when PayU has no payment
+# for it yet: they may still be choosing UPI or a card on PayU's page.
+FRESH_ATTEMPT = timedelta(minutes=15)
+
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
@@ -102,6 +107,18 @@ def customer_cancel(db: Session, order: Order, reason: str = "") -> Order:
     return order
 
 
+def _fresh_attempt(db: Session, order_id: int, now: datetime) -> bool:
+    """Whether a payment for this order was started within FRESH_ATTEMPT."""
+    return (
+        db.scalar(
+            select(Payment.id)
+            .where(Payment.order_id == order_id, Payment.created_at > now - FRESH_ATTEMPT)
+            .limit(1)
+        )
+        is not None
+    )
+
+
 def expire_stale(db: Session, now: datetime | None = None) -> int:
     """
     Cancel every order that has waited longer than PAYMENT_WINDOW for its payment,
@@ -112,7 +129,8 @@ def expire_stale(db: Session, now: datetime | None = None) -> int:
 
     Before cancelling, the payment provider is asked about the order's open
     attempts (payments.check_with_provider). Paid: it is placed, not cancelled.
-    Unsure: it waits, until CHECK_GRACE past its window has gone too.
+    Unsure, or a payment started within FRESH_ATTEMPT: it waits, until
+    CHECK_GRACE past its window has gone too.
     """
     now = now or _now()
     cutoff = now - s.PAYMENT_WINDOW
@@ -129,7 +147,9 @@ def expire_stale(db: Session, now: datetime | None = None) -> int:
         if found is None:
             continue
         verdict = payments.check_with_provider(db, found, now=now)
-        if verdict == payments.CHECK_PAID or (verdict == payments.CHECK_UNSURE and not past_grace):
+        if verdict == payments.CHECK_PAID:
+            continue
+        if not past_grace and (verdict == payments.CHECK_UNSURE or _fresh_attempt(db, order_id, now)):
             continue
         order = s.lock(db, order_id)
         if order is None or order.status != s.AWAITING_PAYMENT:

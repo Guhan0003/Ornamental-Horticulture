@@ -54,7 +54,7 @@ PAYU = {
     "PAYU_MODE": "test",
 }
 
-PAYU_LIVE = {**PAYU, "PAYU_MODE": "live"}
+PAYU_LIVE = {**PAYU, "PAYU_MODE": "live", "PUBLIC_API_URL": "https://api.stomatalworld.app"}
 
 NEW_KEYS = [
     "PUBLIC_SITE_URL",
@@ -257,6 +257,13 @@ def test_production_payu_live_does_not_need_razorpay():
     assert settings.PAYMENT_PROVIDER == "payu"
     assert settings.PAYU_MODE == "live"
     assert settings.RAZORPAY_KEY_SECRET == ""
+
+
+@pytest.mark.parametrize("address", ["", "http://api.stomatalworld.app"])
+def test_production_payu_needs_the_api_s_https_address(address):
+    # PayU posts the customer back to it; guessed from the request it can be wrong.
+    with pytest.raises(ValidationError, match="PUBLIC_API_URL"):
+        build(PRODUCTION, **{**PAYU_LIVE, "PUBLIC_API_URL": address})
 
 
 def test_razorpay_does_not_need_payu():

@@ -34,9 +34,11 @@ def give_back(db: Session, order: Order) -> None:
     Return what placing the order took. A size since deleted, or no longer
     counted, has nothing to return to.
     """
+    # By size, the order placing takes them in, so a cancel and a placing that
+    # share two sizes never wait on each other in a circle.
     items = db.query(OrderItem).filter(
         OrderItem.order_id == order.id, OrderItem.stock_taken.is_(True)
-    )
+    ).order_by(OrderItem.variant_id)
     for item in items:
         if item.variant_id is not None:
             db.execute(

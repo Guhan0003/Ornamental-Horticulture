@@ -321,22 +321,29 @@ def place(
     db.add(order)
     db.flush()
 
+    # Stock is taken size by size in id order (stock.give_back returns it the
+    # same way), so two orders sharing sizes never wait on each other in a circle.
+    taken_sizes = set()
+    for item in sorted(items, key=lambda line: line.variant.id):
+        variant = item.variant
+        if variant.stock_quantity is None:
+            continue
+        if not stock.take(db, variant.id, item.quantity):
+            # Someone else's order took the last ones a moment ago.
+            db.rollback()
+            db.expire_all()
+            items = _cart_lines(db, _cart(db, user))
+            _refuse(
+                CART_PROBLEMS,
+                "Some plants in your cart can't be ordered as they are.",
+                **_problem_lines(db, user, items, addresses.get_own(db, user, address_id)),
+            )
+        taken_sizes.add(variant.id)
+
     for item in items:
         variant = item.variant
         plant = variant.plant
-        taken = False
-        if variant.stock_quantity is not None:
-            taken = stock.take(db, variant.id, item.quantity)
-            if not taken:
-                # Someone else's order took the last ones a moment ago.
-                db.rollback()
-                db.expire_all()
-                items = _cart_lines(db, _cart(db, user))
-                _refuse(
-                    CART_PROBLEMS,
-                    "Some plants in your cart can't be ordered as they are.",
-                    **_problem_lines(db, user, items, addresses.get_own(db, user, address_id)),
-                )
+        taken = variant.id in taken_sizes
         db.add(
             OrderItem(
                 order_id=order.id,

@@ -40,6 +40,7 @@ import logging
 import re
 import secrets
 import uuid
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from typing import Any, NoReturn
 
@@ -54,6 +55,7 @@ from app.services.orders import after_payment, money
 from app.services.orders import statuses as s
 from app.services.orders.views import items_of
 from app.services.providers.payments import (
+    PAYU_SIGNED_FIELDS,
     PaymentCustomer,
     PaymentProviderError,
     PaymentRejected,
@@ -103,6 +105,11 @@ CHECK_AT_MOST = 3
 # receipt -> (when we last asked, what we concluded). Per process, which is all
 # it needs to be: it only spares PayU repeated questions.
 _checked: dict[str, tuple[datetime, str]] = {}
+
+# After PayU could not be reached, it is not asked again for a little while:
+# orders are read often, and each would otherwise wait out its own timeout.
+DOWN_FOR = timedelta(seconds=30)
+_down_until: datetime | None = None
 
 
 def _now() -> datetime:
@@ -454,10 +461,18 @@ def _keep_message(db: Session, verified: VerifiedPayment, via: str) -> None:
     """
     mode = settings.PAYMENT_PROVIDER
     now = _now()
+    if via == "return":
+        # The browser carries the return, so it can be sent again and again.
+        # One kept message per attempt and outcome is enough.
+        event_id = f"{mode}:return:{verified.receipt}:{verified.outcome}"[:120]
+        if db.scalar(select(PaymentEvent.id).where(PaymentEvent.event_id == event_id)) is not None:
+            return
+    else:
+        event_id = f"{mode}:{via}:{uuid.uuid4().hex}"
     db.add(
         PaymentEvent(
             provider=mode,
-            event_id=f"{mode}:{via}:{uuid.uuid4().hex}",
+            event_id=event_id,
             type=f"{mode}.{via}.{verified.outcome}"[:64],
             payload=dict(verified.details or {}),
             received_at=now,
@@ -485,7 +500,7 @@ def confirm_return(db: Session, fields: dict[str, str]) -> Order | None:
     believed or named no attempt.
     """
     try:
-        verified = get_payment_provider().verify_return(fields)
+        verified = _confirmed(get_payment_provider().verify_return(fields))
         return _settle(db, verified, "return")
     except PaymentRejected as exc:
         db.rollback()
@@ -513,16 +528,51 @@ def _ask(provider, receipt: str, now: datetime) -> VerifiedPayment | str | None:
     The provider's answer for one attempt: a VerifiedPayment, None when it has
     no payment under that id, or CHECK_UNSURE when it couldn't be asked.
     """
+    global _down_until
+    if _down_until is not None and now < _down_until:
+        return CHECK_UNSURE
     try:
         return provider.check(receipt)
     except PaymentProviderError as exc:
         logger.warning("Could not ask the payment provider about an attempt: %s", exc)
+        _down_until = now + DOWN_FOR
         return CHECK_UNSURE
+
+
+def _confirmed(verified: VerifiedPayment) -> VerifiedPayment:
+    """
+    A signed capture from the browser or a webhook, with PayU's own word for
+    what its hash does not cover. Only the status, amount and txnid are signed;
+    the PayU id, bank reference and method kept in the payment record for good
+    are taken from PayU's verify API. When PayU can't confirm it just now, the
+    capture still counts (its status and amount are signed), but only the
+    signed fields are kept.
+    """
+    if verified.outcome != "captured":
+        return verified
+    provider = get_payment_provider()
+    if not provider.can_check:
+        return verified
+    answer = _ask(provider, verified.receipt, _now())
+    if (
+        isinstance(answer, VerifiedPayment)
+        and answer.outcome == "captured"
+        and answer.amount_minor == verified.amount_minor
+    ):
+        return answer
+    logger.warning("PayU could not confirm payment %s just now; keeping its signed fields only", verified.receipt)
+    details = verified.details or {}
+    return replace(
+        verified,
+        provider_payment_id="",
+        method="",
+        details={key: details[key] for key in PAYU_SIGNED_FIELDS if key in details},
+    )
 
 
 def check_with_provider(db: Session, order: Order, now: datetime | None = None) -> str:
     """
-    Ask the provider how this order's open attempts ended, and apply what it
+    Ask the provider how this order's attempts (open, or failed) ended, and apply what it
     says, for an order still awaiting payment. Returns CHECK_PAID when a capture
     was found (the order is paid and placed now, and emailed), CHECK_UNSURE when
     the provider couldn't be asked or a payment is still in progress, and
@@ -544,7 +594,9 @@ def check_with_provider(db: Session, order: Order, now: datetime | None = None) 
             .where(
                 Payment.order_id == order.id,
                 Payment.provider == mode,
-                Payment.status == CREATED,
+                # A failed attempt too: PayU lets the customer try again under
+                # the same txnid, and that retry may have gone through.
+                Payment.status.in_((CREATED, FAILED)),
             )
             .order_by(Payment.id.desc())
             .limit(CHECK_AT_MOST)
@@ -580,10 +632,10 @@ def check_with_provider(db: Session, order: Order, now: datetime | None = None) 
                     return CHECK_PAID
             elif answer.outcome == "pending":
                 result = CHECK_UNSURE
-            elif index == 0:
+            elif index == 0 and attempt.status == CREATED:
                 # A failure is written for the newest attempt only: an older one
                 # failing must not tell a customer paying on a newer one that
-                # their payment failed.
+                # their payment failed. One already failed needs nothing new.
                 _settle(db, answer, "check")
         _remember(receipt, now, result)
         if result == CHECK_UNSURE:
@@ -620,6 +672,9 @@ def accept_webhook(
     event = db.scalar(select(PaymentEvent).where(PaymentEvent.event_id == event_id))
     if event is not None and event.processed_at is not None:
         return {"received": True}
+    # PayU's own word on what its hash doesn't cover, asked before anything is
+    # written, so no row is held while PayU answers.
+    payment = _confirmed(notice.payment) if notice.payment is not None else None
     if event is None:
         event = PaymentEvent(
             provider=mode,
@@ -636,8 +691,8 @@ def accept_webhook(
             db.rollback()
             return {"received": True}
 
-    if notice.payment is not None and notice.payment.outcome in ("captured", "failed"):
-        apply(db, notice.payment, "webhook")
+    if payment is not None and payment.outcome in ("captured", "failed"):
+        apply(db, payment, "webhook")
     event.processed_at = _now()
     db.commit()
     after_payment.run_due(db)

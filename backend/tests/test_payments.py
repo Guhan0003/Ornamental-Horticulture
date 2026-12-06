@@ -27,6 +27,7 @@ from app.core.config import settings
 from app.models.order import Order, OrderEvent, Payment, PaymentEvent, PaymentRecord
 from app.services.orders import payments as order_payments
 from app.services.providers.payments import (
+    PAYU_SIGNED_FIELDS,
     PAYU_LIVE_URL,
     PAYU_LIVE_VERIFY_URL,
     PAYU_TEST_URL,
@@ -412,6 +413,7 @@ class FakePayU:
     def __init__(self):
         self.ledger: dict[str, dict] = {}
         self.asked: list[str] = []
+        self.calls = 0
         self.down = False
 
     def says(self, txnid, status="success", amount="399.00", mihpayid="mih-v", mode="CC"):
@@ -424,7 +426,18 @@ class FakePayU:
             "error_code": "E000" if status == "success" else "E308",
         }
 
+    def knows(self, reply):
+        """
+        PayU's own record of a reply it sent, as its verify API tells it: the same
+        payment, with the fields its hash doesn't cover. Returns the reply.
+        """
+        detail = {key: value for key, value in reply.items() if key not in PAYU_SIGNED_FIELDS + ("hash",)}
+        detail.update(txnid=reply["txnid"], status=reply["status"], amt=reply["amount"])
+        self.ledger[reply["txnid"]] = detail
+        return reply
+
     def __call__(self, url, data=None, timeout=None, **_):
+        self.calls += 1
         if self.down:
             raise httpx.ConnectError("PayU is down")
         txnid = data["var1"]
@@ -456,6 +469,7 @@ def payu(monkeypatch):
     api = FakePayU()
     monkeypatch.setattr(httpx, "post", api)
     monkeypatch.setattr(order_payments, "_checked", {})
+    monkeypatch.setattr(order_payments, "_down_until", None)
     return api
 
 
@@ -530,7 +544,7 @@ def test_a_payu_success_places_and_pays_the_order_once(shop, customer, payu, db_
     order = placed(shop, asha, headers)
     started = start(shop, headers, order)
 
-    back = come_back(shop, reply_to(started))
+    back = come_back(shop, payu.knows(reply_to(started)))
     assert back.status_code == 303
     assert back.headers["location"] == f"{SHOP_URL}/orders/{order['public_id']}?from=payment"
 
@@ -651,10 +665,7 @@ def test_a_payment_after_the_order_expired_is_kept_for_a_refund(
 
     # The customer sat on PayU's page past the 30 minutes: the order is
     # cancelled and its plant goes back on sale.
-    db_session.execute(
-        update(Order).values(placed_at=datetime.now(timezone.utc) - timedelta(minutes=31))
-    )
-    db_session.commit()
+    make_stale(db_session, 31)
     assert read(shop, headers, order)["status"] == "cancelled"
     assert shop.stock_of("peace-lily") == 3
 
@@ -709,7 +720,7 @@ def test_the_dashboard_lists_payments_with_their_order(shop, customer, payu):
     asha, headers = customer()
     order = placed(shop, asha, headers)
     started = start(shop, headers, order)
-    come_back(shop, reply_to(started))
+    come_back(shop, payu.knows(reply_to(started)))
 
     assert shop.client.get("/api/v1/admin/payments").status_code == 401
     response = shop.client.get("/api/v1/admin/payments", headers=shop.admin)
@@ -831,9 +842,10 @@ def test_payu_check_unreachable_or_refusing_is_an_error_not_an_answer():
 
 
 def make_stale(db_session, minutes):
-    db_session.execute(
-        update(Order).values(placed_at=datetime.now(timezone.utc) - timedelta(minutes=minutes))
-    )
+    """Every order placed, and every payment started, this many minutes ago."""
+    then = datetime.now(timezone.utc) - timedelta(minutes=minutes)
+    db_session.execute(update(Order).values(placed_at=then))
+    db_session.execute(update(Payment).values(created_at=then))
     db_session.commit()
 
 
@@ -1062,3 +1074,114 @@ def test_a_return_that_breaks_still_sends_the_customer_to_their_order(shop, cust
     )
     assert response.status_code == 303
     assert response.headers["location"].endswith(f"/orders/{order['public_id']}?from=payment")
+
+
+# --- from the backend review ---------------------------------------------------
+
+
+def test_the_ids_kept_for_a_payment_are_payus_own_not_the_browsers(shop, customer, payu, db_session, outbox):
+    asha, headers = customer()
+    order = placed(shop, asha, headers)
+    started = start(shop, headers, order)
+    # PayU's record of the payment...
+    payu.knows(reply_to(started, mihpayid="mih-real", mode="UPI", bank_ref_num="BANK-REAL"))
+
+    # ...and the return as the customer's browser posted it, with the fields the
+    # hash doesn't cover changed.
+    come_back(shop, reply_to(started, mihpayid="mih-forged", mode="CC", bank_ref_num="BANK-FORGED"))
+
+    assert read(shop, headers, order)["payment_status"] == "paid"
+    db_session.expire_all()
+    [payment] = db_session.scalars(select(Payment)).all()
+    [record] = db_session.scalars(select(PaymentRecord)).all()
+    assert (payment.provider_payment_id, payment.method) == ("mih-real", "UPI")
+    assert (record.provider_payment_id, record.bank_ref) == ("mih-real", "BANK-REAL")
+
+
+def test_while_payu_cant_confirm_a_payment_only_its_signed_fields_are_kept(
+    shop, customer, payu, db_session, outbox
+):
+    asha, headers = customer()
+    order = placed(shop, asha, headers)
+    started = start(shop, headers, order)
+    payu.down = True
+
+    come_back(shop, reply_to(started, mihpayid="mih-unsure", bank_ref_num="BANK-UNSURE"))
+
+    # The status and amount are signed, so the payment counts...
+    assert read(shop, headers, order)["payment_status"] == "paid"
+    db_session.expire_all()
+    [record] = db_session.scalars(select(PaymentRecord)).all()
+    # ...but nothing outside the hash is kept for good.
+    assert (record.provider_payment_id, record.bank_ref) == ("", "")
+    assert "mihpayid" not in record.provider_payload
+
+
+def test_a_signed_body_sent_again_with_other_ids_is_kept_once(shop, customer, payu, db_session, outbox):
+    asha, headers = customer()
+    order = placed(shop, asha, headers)
+    started = start(shop, headers, order)
+    payu.knows(reply_to(started))
+
+    for n in range(3):
+        body = urlencode(reply_to(started, mihpayid=f"mih-{n}"))
+        assert shop.client.post(WEBHOOK, content=body, headers=FORM).status_code == 200
+        come_back(shop, reply_to(started, mihpayid=f"mih-{n}"))
+
+    db_session.expire_all()
+    types = [event.type for event in db_session.scalars(select(PaymentEvent))]
+    assert sorted(types) == ["payu.captured", "payu.return.captured"]
+
+
+def test_pressing_pay_near_the_end_leaves_time_to_finish(shop, customer, payu, db_session):
+    asha, headers = customer()
+    order = placed(shop, asha, headers)
+    db_session.execute(
+        update(Order).values(placed_at=datetime.now(timezone.utc) - timedelta(minutes=29))
+    )
+    db_session.commit()
+    start(shop, headers, order)  # Pay pressed at minute 29
+
+    # Minute 31: PayU has nothing yet (they are still choosing UPI or a card).
+    db_session.execute(
+        update(Order).values(placed_at=datetime.now(timezone.utc) - timedelta(minutes=31))
+    )
+    db_session.commit()
+    order_payments._checked.clear()
+    assert read(shop, headers, order)["status"] == "awaiting_payment"
+
+    # Past the grace too, it is cancelled whatever.
+    make_stale(db_session, 61)
+    order_payments._checked.clear()
+    assert read(shop, headers, order)["status"] == "cancelled"
+
+
+def test_a_failed_attempt_retried_on_payus_page_is_found_paid(shop, customer, payu, db_session, outbox):
+    asha, headers = customer()
+    order = placed(shop, asha, headers)
+    started = start(shop, headers, order)
+    body = urlencode(reply_to(started, status="failure", error="E308"))
+    assert shop.client.post(WEBHOOK, content=body, headers=FORM).status_code == 200
+    assert read(shop, headers, order)["payment_status"] == "failed"
+
+    # They tried again on PayU's page, under the same txnid, and it went
+    # through; neither the browser nor the webhook came back.
+    payu.says(started["fields"]["txnid"], amount=started["fields"]["amount"], mihpayid="mih-retry")
+    make_stale(db_session, 31)
+    order_payments._checked.clear()
+
+    paid = read(shop, headers, order)
+    assert (paid["status"], paid["payment_status"]) == ("placed", "paid")
+
+
+def test_payu_down_is_not_asked_again_on_every_read(shop, customer, payu, db_session):
+    asha, headers = customer()
+    order = placed(shop, asha, headers)
+    start(shop, headers, order)
+    make_stale(db_session, 31)
+    payu.down = True
+
+    for _ in range(3):
+        order_payments._checked.clear()
+        assert read(shop, headers, order)["status"] == "awaiting_payment"
+    assert payu.calls == 1

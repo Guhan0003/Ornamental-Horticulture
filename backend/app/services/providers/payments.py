@@ -312,6 +312,15 @@ def _field(value: str, limit: int) -> str:
     return cleaned.strip()[:limit]
 
 
+# The fields of a PayU reply that its response hash covers. Everything else in
+# the reply (mihpayid, bank_ref_num, mode, net_amount_debit...) is not signed:
+# the customer's browser carries the reply, so those could have been changed.
+PAYU_SIGNED_FIELDS = (
+    "status", "email", "firstname", "productinfo", "amount", "txnid", "key",
+    "udf1", "udf2", "udf3", "udf4", "udf5", "additionalCharges",
+)
+
+
 def _udf(fields: Mapping[str, str], name: str) -> str:
     return fields.get(name, "") or ""
 
@@ -614,7 +623,9 @@ class PayUPaymentProvider(PaymentProvider):
         del signature
         fields = _form_body(body)
         verified = self._verify_fields(fields)
-        event_key = verified.provider_payment_id or hashlib.sha256(body).hexdigest()
+        # Keyed on the txnid, which is signed, not on mihpayid, which is not: a
+        # signed body sent again with another mihpayid is the same notice.
+        event_key = verified.receipt or hashlib.sha256(body).hexdigest()
         return WebhookNotice(
             event_id=f"payu:{event_key}:{verified.outcome}",
             type=f"payu.{verified.outcome}",

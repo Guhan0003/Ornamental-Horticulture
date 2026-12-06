@@ -23,6 +23,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from fastapi.responses import RedirectResponse
+from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import CurrentUser, DbSession
 from app.core.config import settings
@@ -79,8 +80,10 @@ async def payu_return(request: Request, db: DbSession):
     _selected("payu")
     form = await request.form()
     fields = {key: value for key, value in form.items() if isinstance(value, str)}
+    # The work below is blocking (the database, asking PayU, the email), so it
+    # runs off the event loop and other requests aren't held up meanwhile.
     try:
-        order = payments.confirm_return(db, fields)
+        order = await run_in_threadpool(payments.confirm_return, db, fields)
     except Exception:  # noqa: BLE001 - the customer must get back to the shop, whatever broke
         # Their money is not lost: the order page asks PayU again, and so does
         # the webhook. An error page here would leave them on the API's address.
@@ -91,7 +94,7 @@ async def payu_return(request: Request, db: DbSession):
         # Not believed (or not applied): still send them to their order if the
         # txnid is one we gave out, so they can see where it stands.
         try:
-            order = payments.order_for_receipt(db, fields.get("txnid", ""))
+            order = await run_in_threadpool(payments.order_for_receipt, db, fields.get("txnid", ""))
         except Exception:  # noqa: BLE001
             db.rollback()
             logger.exception("A PayU return's order could not be looked up")
@@ -108,7 +111,8 @@ async def payu_webhook(request: Request, db: DbSession):
     """PayU's server-to-server notice. The hash is inside the body."""
     _selected("payu")
     try:
-        return payments.accept_webhook(db, body=await request.body(), signature="")
+        body = await request.body()
+        return await run_in_threadpool(payments.accept_webhook, db, body=body, signature="")
     except PaymentRejected as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from None
 
@@ -118,9 +122,11 @@ async def razorpay_webhook(request: Request, db: DbSession):
     """Razorpay's webhook. The signature is over the raw body, so it is read first."""
     _selected("razorpay")
     try:
-        return payments.accept_webhook(
+        body = await request.body()
+        return await run_in_threadpool(
+            payments.accept_webhook,
             db,
-            body=await request.body(),
+            body=body,
             signature=request.headers.get("x-razorpay-signature", ""),
             header_event_id=request.headers.get("x-razorpay-event-id", ""),
         )
