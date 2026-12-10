@@ -59,7 +59,7 @@ export const PROMISES = [
   {
     key: 'replace',
     icon: 'truck',
-    title: 'Damaged on arrival? Replaced',
+    title: 'Damaged on arrival? Replaced or refunded',
     note: 'Tell us within 48 hours with photos and we put it right.',
     to: '/returns/',
   },
@@ -146,7 +146,7 @@ export const INFO_PAGES = {
       {
         heading: 'What it is not',
         paragraphs: [
-          'Lifetime support is advice, freely and genuinely given. It is not a guarantee that a plant will survive, and it does not extend the replacement window on the Return Policy page.',
+          'Lifetime support is advice, freely and genuinely given. It is not a guarantee that a plant will survive, and it does not extend the 48-hour window for a replacement or refund on the Return Policy page.',
           'A plant is a living thing in your home, not a product with a warranty. What happens to it after it arrives depends on light, water and time, and those are yours. We will tell you everything we know; we cannot replace a plant that was kept in the dark for a month.',
         ],
       },
@@ -155,19 +155,19 @@ export const INFO_PAGES = {
 
   returns: {
     title: 'Return Policy',
-    lede: 'Live plants travel badly if they are packed badly. If one arrives damaged, we put it right.',
+    lede: 'Live plants cannot be returned. If one arrives damaged, we replace it or refund you.',
     sections: [
       {
         heading: 'If a plant arrives damaged or dead',
         paragraphs: [
           'Tell us within 48 hours of delivery. Message the same WhatsApp number you ordered from, with photographs of the plant and of the box it came in. If you filmed yourself opening it, send that too — it is not required, but it settles most cases in one message.',
-          'If we agree it did not survive the journey, we replace the plant and we pay the courier. If we cannot replace it — some plants we have only one of — we refund it instead.',
+          'If we agree it did not survive the journey, we will either send a replacement or refund you in full, whichever you prefer. You do not need to send the plant back, and we pay the courier for any replacement. If we have no replacement — some plants we have only one of — we refund it.',
         ],
       },
       {
         heading: 'If we sent the wrong plant',
         paragraphs: [
-          'That is our mistake. We send the right one and arrange the return of the wrong one at our cost. Please do not repot it in the meantime.',
+          'That is our mistake. We send the right one, or refund you if you would rather, and we arrange collection of the wrong one at our cost. Please do not repot it in the meantime.',
         ],
       },
       {
@@ -177,13 +177,7 @@ export const INFO_PAGES = {
           'Damage after delivery — a knocked-over pot, a pet, a cold windowsill, a fortnight without water.',
           'A plant that declines because of the light, watering or conditions it was given. Ask us first and we will tell you honestly whether a plant suits your spot.',
           'Parcels left with a neighbour, a guard or a desk and collected days later. A box with a living thing in it cannot wait; tell us if nobody will be home.',
-          'A change of mind about a live plant. We cannot put it back on the shelf and sell it as new.',
-        ],
-      },
-      {
-        heading: 'Pots, soil and other things that are not alive',
-        paragraphs: [
-          'Unused and in their original packing, these can be returned within 7 days of delivery. Return postage is yours unless the item arrived damaged or was the wrong one.',
+          'A change of mind about a live plant. Plants are not returnable for a change of mind: we cannot put one back on the shelf and sell it as new.',
         ],
       },
       {
@@ -195,7 +189,7 @@ export const INFO_PAGES = {
       {
         heading: 'Refunds',
         paragraphs: [
-          'A refund goes back the same way you paid, within 5 to 7 working days of us agreeing to it. We will tell you the day we send it.',
+          'Refunds are for a plant that arrives damaged or wrong; they are not returns. A refund goes back the same way you paid, within 5 to 7 working days of us agreeing to it. We will tell you the day we send it.',
         ],
       },
     ],
@@ -381,7 +375,7 @@ export const INFO_PAGES = {
         heading: 'Living things',
         paragraphs: [
           'We take responsibility for a plant being healthy when it leaves us and packed well enough to survive the journey. We cannot guarantee what happens to it afterwards, because that depends on light, water and care in your home.',
-          'The Return Policy sets out what we do when a plant arrives damaged. The Lifetime Support page sets out the help we give for everything after that.',
+          'The Return Policy sets out when we replace or refund a plant that arrives damaged. The Lifetime Support page sets out the help we give for everything after that.',
         ],
       },
       {
