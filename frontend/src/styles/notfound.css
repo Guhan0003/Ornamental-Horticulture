@@ -1,0 +1,126 @@
+/* The page for an address with nothing at it. It borrows the cream card, the
+   serif title and the lede from index.css; what it adds is the way out. */
+
+.nf__code {
+  margin-bottom: 0.6rem;
+  letter-spacing: 0.3em;
+}
+
+.nf .title {
+  margin-bottom: 1.1rem;
+}
+
+.nf .lede {
+  margin-bottom: 1.25rem;
+}
+
+/* The address they landed on, so a typo shows itself. Long ones are cut with
+   an ellipsis rather than pushing the card wider than the phone. */
+.nf__path {
+  display: block;
+  max-width: 100%;
+  margin: 0 auto 2rem;
+  padding: 0.5rem 0.9rem;
+  border: 1px dashed var(--line);
+  border-radius: 0.9rem;
+  background: rgba(12, 31, 20, 0.03);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, monospace;
+  font-size: 0.82rem;
+  color: var(--ink-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nf__actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.7rem;
+}
+
+/* The home button is the point of the page, so it is the solid one. */
+.nf__home,
+.nf__back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  min-height: 3rem;
+  padding: 0.75rem 1.5rem;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 0.18s ease,
+    background-color 0.18s ease;
+}
+
+.nf__home {
+  border: 1px solid transparent;
+  background: var(--accent);
+  color: #fffdf8;
+  box-shadow: 0 10px 24px rgba(46, 122, 76, 0.26);
+}
+
+.nf__home:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 14px 30px rgba(46, 122, 76, 0.32);
+}
+
+.nf__home:active {
+  transform: translateY(0);
+  box-shadow: 0 6px 16px rgba(46, 122, 76, 0.24);
+}
+
+.nf__home-icon {
+  width: 1.15rem;
+  height: 1.15rem;
+}
+
+.nf__back {
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink);
+}
+
+.nf__back:hover {
+  background: rgba(12, 31, 20, 0.05);
+}
+
+.nf__home:focus-visible,
+.nf__back:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.nf__hint {
+  margin: 1.5rem 0 0;
+  font-size: 0.85rem;
+  color: var(--ink-dim);
+}
+
+/* Room enough for the two buttons to sit side by side. */
+@media (min-width: 26rem) {
+  .nf__actions {
+    flex-direction: row;
+    justify-content: center;
+  }
+}
+
+/* The dashboard is dark; its own 404s should not glare. */
+body.is-admin .nf__path {
+  background: rgba(242, 239, 228, 0.04);
+}
+
+body.is-admin .nf__home {
+  color: #0c1f14;
+}
+
+body.is-admin .nf__back:hover {
+  background: rgba(242, 239, 228, 0.06);
+}

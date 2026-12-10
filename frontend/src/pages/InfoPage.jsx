@@ -27,7 +27,7 @@ export default function InfoPage({ name }) {
 
   // A route that names a page which no longer exists: better the "not found"
   // page than an empty frame.
-  if (!page) return <NotFound />
+  if (!page) return <NotFound kind="page" />
 
   return (
     <main className="page page--info">

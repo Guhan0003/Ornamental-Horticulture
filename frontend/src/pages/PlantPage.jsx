@@ -35,7 +35,7 @@ export default function PlantPage() {
   }, [slug, attempt])
 
   if (state.status === 'ready') return <PlantView plant={state.plant} />
-  if (state.status === 'missing') return <NotFound />
+  if (state.status === 'missing') return <NotFound kind="plant" />
   if (state.status === 'loading') return <PlantSkeleton />
 
   return (
