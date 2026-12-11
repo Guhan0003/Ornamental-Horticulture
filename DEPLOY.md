@@ -80,6 +80,77 @@ password guesser a fresh allowance on every request. Two things to keep true:
   takes the left-most entry too, and the lockout can be stepped around the same way.
 - Caddy must keep setting `X-Forwarded-For` itself (its `reverse_proxy` default).
 
+## Rate limiting
+
+Until this was added, nothing limited how fast one caller could use the API. A single
+unauthenticated client sustained 664 requests a second against
+`POST /api/v1/plants/{slug}/view` and every one was answered `204`; each is a
+database write, and the whole shop is one Lightsail instance and one
+`db.t4g.micro`, so that is the cheapest way there is to take it offline. The shop's
+pages are static files on CloudFront and never call the API, so real traffic is
+small: QR scans reporting themselves, cart and checkout, sign-in. The limits sit
+well above that and far below the flood. Each is per client address, in Caddy,
+before the request reaches uvicorn:
+
+| What | Limit | Why |
+|---|---|---|
+| Analytics beacons (`/plants/{slug}/view`, `/tap`, `/plants/taps`) | 30 a minute | One per plant scanned, so a busy customer makes about ten. A lost beacon is one uncounted scan, so this is the tight one |
+| Admin login, and `/account/auth/` | 10 a minute each | A person signs in once and mistypes a couple of times. A second line behind the app's own lockout, and these endpoints can send email |
+| Everything else | 300 a minute | A backstop so an endpoint nobody named is still not open to the flood |
+
+The reasoning for each number is in `deploy/Caddyfile`, where it can be argued with.
+That file is a reference, not a copy of what is running: the live Caddyfile is on the
+instance and has not been compared with it. Diff the two before adopting.
+
+**This needs a custom Caddy build.** `rate_limit` is a community module
+(`mholt/caddy-ratelimit`), not part of Caddy, and the stock binary from the package
+refuses a Caddyfile that uses it. Build one with xcaddy, on a machine with Go:
+
+```bash
+go install github.com/caddyserver/xcaddy/cmd/xcaddy@latest
+xcaddy build --with github.com/mholt/caddy-ratelimit
+```
+
+Install it on the instance, keeping the stock binary, and check the config before
+starting:
+
+```bash
+sudo systemctl stop caddy
+sudo cp /usr/bin/caddy /usr/bin/caddy.stock
+sudo cp ./caddy /usr/bin/caddy
+sudo apt-mark hold caddy
+sudo mkdir -p /var/log/caddy && sudo chown caddy:caddy /var/log/caddy
+sudo cp deploy/Caddyfile /etc/caddy/Caddyfile
+sudo caddy validate --config /etc/caddy/Caddyfile
+sudo systemctl start caddy
+```
+
+The hold matters: an ordinary `apt upgrade` would put the stock Caddy back, and the
+next restart would fail on the unknown directive. Before copying the file over,
+confirm the port in `reverse_proxy` matches the one uvicorn really listens on
+(`systemctl cat stomatal-api`). To go back, copy `caddy.stock` over `caddy` and
+restore the old Caddyfile. Counters are in memory, so a restart of Caddy gives every
+client a fresh allowance; a reload does not.
+
+Anyone unwilling to rebuild Caddy can use the fail2ban fallback at the bottom of
+`deploy/Caddyfile`. It works from Caddy's access log with the stock binary, but it
+bans an address a moment into a burst rather than answering `429` throughout.
+
+To check that a flood is refused, run this from a machine that is not the server
+(your own address is the one that will be limited, and it lifts within a minute):
+
+```bash
+for i in $(seq 1 60); do
+  curl -s -o /dev/null -w "%{http_code}\n" -X POST \
+    https://api.stomatalworld.app/api/v1/plants/taps?p=none
+done | sort | uniq -c
+```
+
+The first 30 or so should show `204` (or whatever the endpoint answers for that
+input) and the rest `429`. A `429` carries a `Retry-After` header. If all 60 succeed,
+the limit is not loaded: check `caddy list-modules | grep rate_limit` on the
+instance.
+
 ## Housekeeping (the tick)
 
 Three things have to happen without a customer, and nothing on the host did them

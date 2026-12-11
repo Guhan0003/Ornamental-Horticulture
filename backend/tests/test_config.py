@@ -22,7 +22,10 @@ def production(**overrides):
 
 
 def test_development_allows_the_defaults():
-    settings = Settings(ENVIRONMENT="development", SECRET_KEY=DEV_SECRET_KEY)
+    # Every Settings(...) in this file passes _env_file=None. Without it the class
+    # quietly reads the developer's real backend/.env, so a test passes on CI (no
+    # .env) yet can pass or fail on a laptop depending on what happens to be in it.
+    settings = Settings(_env_file=None, ENVIRONMENT="development", SECRET_KEY=DEV_SECRET_KEY)
     assert settings.SECRET_KEY == DEV_SECRET_KEY
 
 
@@ -51,9 +54,13 @@ def test_production_accepts_strong_settings():
 
 
 def test_supabase_storage_is_off_until_both_values_are_set():
-    assert not Settings(SUPABASE_URL="https://x.supabase.co").uses_supabase_storage
+    # _env_file=None: a SUPABASE_SERVICE_KEY in the developer's .env would make the
+    # first assertion fail for a reason that has nothing to do with the code.
+    assert not Settings(
+        _env_file=None, SUPABASE_URL="https://x.supabase.co"
+    ).uses_supabase_storage
     assert Settings(
-        SUPABASE_URL="https://x.supabase.co", SUPABASE_SERVICE_KEY="key"
+        _env_file=None, SUPABASE_URL="https://x.supabase.co", SUPABASE_SERVICE_KEY="key"
     ).uses_supabase_storage
 
 

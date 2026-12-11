@@ -46,7 +46,32 @@ export class ApiError extends Error {
   }
 }
 
-async function request(path, { auth = false, raw, file = false, ...options } = {}) {
+/**
+ * Ask for a new access token with the refresh cookie, and keep it.
+ *
+ * One attempt at a time: a dashboard screen fires several requests together, and
+ * when the token has run out they would all rotate the same cookie, and every one
+ * after the first would be turned away. They share one refresh instead. Resolves
+ * to whether a new token was kept.
+ */
+let refreshing = null
+
+function refreshSession() {
+  refreshing ??= fetch(`${BASE_URL}/api/v1/auth/refresh`, { method: 'POST', credentials: 'include' })
+    .then(async (response) => {
+      if (!response.ok) return false
+      const { access_token } = await response.json()
+      setToken(access_token)
+      return true
+    })
+    .catch(() => false)
+    .finally(() => {
+      refreshing = null
+    })
+  return refreshing
+}
+
+async function request(path, { auth = false, raw, file = false, retried = false, ...options } = {}) {
   const headers = { ...options.headers }
 
   // A content type says what a request is sending, so only a request that sends
@@ -67,6 +92,13 @@ async function request(path, { auth = false, raw, file = false, ...options } = {
     response = await fetch(`${BASE_URL}/api/v1${path}`, { ...options, headers })
   } catch {
     throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
+  }
+
+  // The access token is short on purpose. When it has run out, the refresh cookie
+  // gets a new one and the request is sent again, once, so the owner is only
+  // shown the sign-in screen when the session itself is over.
+  if (response.status === 401 && auth && !retried && (await refreshSession())) {
+    return request(path, { auth, raw, file, retried: true, ...options })
   }
 
   if (!response.ok) {
@@ -276,6 +308,9 @@ export async function login(email, password) {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: form,
+      // The reply sets the refresh cookie, which the API is a different address
+      // from the page and so only keeps when asked to.
+      credentials: 'include',
     })
   } catch {
     throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
@@ -303,7 +338,24 @@ export async function login(email, password) {
   return access_token
 }
 
-export const logout = () => setToken(null)
+/**
+ * Sign out: revoke this browser's session on the server, then forget the token.
+ * The token is dropped even if the server cannot be reached, so the screen never
+ * stays signed in; the session then simply runs to its end.
+ */
+export function logout() {
+  setToken(null)
+  return fetch(`${BASE_URL}/api/v1/auth/logout`, { method: 'POST', credentials: 'include' }).catch(() => {})
+}
+
+/** Sign out of every browser the owner is signed in on, this one included. */
+export async function logoutEverywhere() {
+  try {
+    await request('/auth/logout-all', { method: 'POST', auth: true })
+  } finally {
+    setToken(null)
+  }
+}
 
 export const getMe = () => request('/auth/me', { auth: true })
 

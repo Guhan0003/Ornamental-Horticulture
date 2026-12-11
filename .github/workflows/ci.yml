@@ -93,6 +93,40 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_API == 'true'
     runs-on: ubuntu-latest
     steps:
+      # A migration against production RDS has no undo, so a snapshot is taken first.
+      # If this step fails the job stops before the migration runs, which is the point.
+      # It deliberately does not skip when a secret is missing: a quiet skip would
+      # look like a protected deploy when nothing was backed up.
+      # It waits for "available" rather than "creating". A snapshot that is still
+      # creating can fail, and RDS snapshots of a running instance are taken without
+      # downtime, so the wait costs a few minutes and buys a restore point that is
+      # known to exist before anything irreversible happens.
+      - name: Snapshot the production database
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ap-south-1
+          RDS_INSTANCE_ID: ${{ secrets.RDS_INSTANCE_ID }}
+        run: |
+          set -eu
+          for name in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY RDS_INSTANCE_ID; do
+            if [ -z "$(printenv "$name")" ]; then
+              echo "::error::Secret $name is not set, so no snapshot can be taken. Refusing to migrate production without one."
+              exit 1
+            fi
+          done
+          # Date and commit make the snapshot findable; RDS only allows letters,
+          # digits and hyphens in the identifier.
+          SNAPSHOT_ID="pre-deploy-$(date -u +%Y%m%d-%H%M%S)-${GITHUB_SHA::7}"
+          aws rds create-db-snapshot \
+            --db-instance-identifier "$RDS_INSTANCE_ID" \
+            --db-snapshot-identifier "$SNAPSHOT_ID" \
+            --tags "Key=commit,Value=$GITHUB_SHA" "Key=reason,Value=pre-deploy"
+          aws rds wait db-snapshot-available \
+            --db-instance-identifier "$RDS_INSTANCE_ID" \
+            --db-snapshot-identifier "$SNAPSHOT_ID"
+          echo "Snapshot $SNAPSHOT_ID is available. To roll back, restore it with aws rds restore-db-instance-from-db-snapshot."
+
       - name: Update the Mumbai server and restart the API
         env:
           SSH_KEY: ${{ secrets.API_SSH_KEY }}

@@ -10,6 +10,7 @@ and a counter in memory forgets.
 
 import hashlib
 import hmac
+import logging
 import math
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -26,10 +27,15 @@ from app.services.accounts.otp_email import build_code_email, build_no_account_e
 from app.services.providers import get_email_sender, get_phone_otp_sender
 from app.services.providers.errors import DeliveryFailed
 
+logger = logging.getLogger("stomatalworld.otp")
+
 # Codes per destination and per client address in any one hour. The first stops
 # one inbox or phone being flooded; the second stops one client flooding many.
 MAX_CODES_PER_DESTINATION_PER_HOUR = 5
 MAX_CODES_PER_IP_PER_HOUR = 20
+# The two above are per sender, and neither bounds the total: someone spreading
+# requests over many addresses and many phones stays under both and still runs up
+# the bill. So all codes together are capped too, by settings.OTP_MAX_PER_HOUR.
 LIMIT_WINDOW = timedelta(hours=1)
 # Rows older than this hold nothing back (the limits look one hour back and a
 # code lives minutes), so they are cleared as new codes are sent.
@@ -281,6 +287,12 @@ def check_limits(db: Session, destination: str, ip: str, now: datetime | None = 
         db, OtpChallenge.destination == destination, MAX_CODES_PER_DESTINATION_PER_HOUR, now
     )
     _check_hourly(db, OtpChallenge.ip == ip[:64], MAX_CODES_PER_IP_PER_HOUR, now)
+    # Last, on purpose. The cooldown and the two per-sender limits are the
+    # ordinary refusals, each one a single customer's or client's doing, and they
+    # should win so that a person who has simply asked too often is told so
+    # without the shop's alarm going off. This count is also the widest query of
+    # the four, so the cheaper ones get to turn a request away before it runs.
+    _check_global(db, now)
 
 
 def _check_hourly(db: Session, condition, limit: int, now: datetime) -> None:
@@ -292,6 +304,38 @@ def _check_hourly(db: Session, condition, limit: int, now: datetime) -> None:
     if count >= limit:
         # The allowance comes back when the oldest code in the window ages out.
         raise _too_many(_as_utc(oldest) + LIMIT_WINDOW - now)
+
+
+def _check_global(db: Session, now: datetime) -> None:
+    """
+    Refuse once every code sent to anyone in the last hour reaches the ceiling.
+
+    Each code by WhatsApp or SMS costs the shop money, and the per-sender limits
+    do not add up to a bound. Unlike them, hitting this is never ordinary: an
+    ordinary day stays far under it, so it means either someone is spreading
+    requests across many addresses and phones to run up the bill, or something
+    is asking for codes in a loop. Hence the ERROR, which lands in the systemd
+    journal where the owner will see it. It repeats for every refused request,
+    which is what shows the attack is still going.
+    """
+    limit = settings.OTP_MAX_PER_HOUR
+    count, oldest = db.execute(
+        select(func.count(), func.min(OtpChallenge.created_at)).where(
+            OtpChallenge.created_at > now - LIMIT_WINDOW
+        )
+    ).one()
+    if count >= limit:
+        wait = _as_utc(oldest) + LIMIT_WINDOW - now
+        logger.error(
+            "One-time code ceiling reached: %d codes in the last hour, limit %d "
+            "(OTP_MAX_PER_HOUR). Refusing all new codes for up to %d more seconds. "
+            "Either someone is spreading requests across many IPs and numbers, or "
+            "something is looping; look at the recent otp_challenges rows.",
+            count,
+            limit,
+            max(1, math.ceil(wait.total_seconds())),
+        )
+        raise _too_many(wait)
 
 
 def _deliver(channel: str, destination: str, code: str, purpose: str) -> None:

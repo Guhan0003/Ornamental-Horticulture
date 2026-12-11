@@ -42,7 +42,14 @@ class Settings(BaseSettings):
     DATABASE_URL: str = "sqlite:///./ornamental.db"
 
     SECRET_KEY: str = DEV_SECRET_KEY
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24
+    # The dashboard's own sign-in. Short, because an admin token opens every
+    # order, address and payment the shop has, and until admin_sessions existed
+    # a leaked one could not be taken back. The browser renews it quietly from
+    # the refresh session, the way a customer's does.
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=30, ge=1)
+    # How long the dashboard stays signed in between renewals. Revocable: the
+    # row is deleted and the next renewal fails.
+    ADMIN_SESSION_DAYS: int = Field(default=7, ge=1)
 
     # Failed-login lockout. One password guards the whole dashboard, so a
     # client that keeps guessing is made to wait instead of being allowed to
@@ -103,14 +110,13 @@ class Settings(BaseSettings):
         # there, but a browser sends the origin it started on, so both are listed.
         "https://www.stomatalworld.app",
         "https://stomatalworld.app",
-        # The Vercel addresses still answer, so a link shared or a label printed
-        # before the domain moved keeps working — and must keep being allowed.
-        "https://stomatalworld.vercel.app",
-        "https://ornamental-horticulture.vercel.app",
     ]
-    # Preview deployments get a new hostname every push, so they are matched
-    # by pattern instead of being listed one by one.
-    CORS_ORIGIN_REGEX: str = r"https://.*-stomatalworld\.vercel\.app"
+    # Was a pattern for Vercel preview deployments. The shop is on Amplify now,
+    # and the two *.vercel.app projects answer 404, which means those names are
+    # free for anyone to register. An origin on this list is told it may send
+    # credentials (main.py allows them), so leaving dead names here would hand
+    # whoever claimed one a credentialed foothold. Empty disables the pattern.
+    CORS_ORIGIN_REGEX: str = ""
 
     # Local-disk uploads, used only when Supabase Storage isn't configured.
     MEDIA_ROOT: str = "./media"
@@ -149,6 +155,13 @@ class Settings(BaseSettings):
     OTP_RESEND_SECONDS: int = Field(default=60, ge=0)
     # Codes are stored as an HMAC with this key, never as the code itself.
     OTP_HASH_KEY: str = ""
+    # A ceiling on codes sent by everybody, in any one hour. The per-destination
+    # and per-IP limits stop one phone or one client flooding; neither stops a
+    # thousand clients each asking for twenty, and every code sent by WhatsApp or
+    # SMS costs the shop real money. Past this, codes are refused until the hour
+    # rolls on and the shop is told (app/services/accounts/otp.py). Generous
+    # enough that an ordinary day never reaches it.
+    OTP_MAX_PER_HOUR: int = Field(default=300, ge=1)
 
     # "console" prints the message in the backend terminal: free, and for
     # local testing only. See app/services/providers/.

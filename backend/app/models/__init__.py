@@ -1,3 +1,4 @@
+from app.models.admin_session import AdminSession
 from app.models.cart import Cart, CartItem, WishlistItem
 from app.models.customer import (
     Address,
@@ -27,6 +28,7 @@ from app.models.site_setting import SiteSetting
 
 __all__ = [
     "Address",
+    "AdminSession",
     "AfterPaymentTask",
     "Cart",
     "CartItem",

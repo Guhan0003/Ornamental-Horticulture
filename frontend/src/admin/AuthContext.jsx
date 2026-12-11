@@ -10,15 +10,13 @@ export function AuthProvider({ children }) {
   const [unreachable, setUnreachable] = useState(false)
 
   // A stored token may be expired or revoked, so verify it against the API
-  // rather than trusting its presence.
+  // rather than trusting its presence. With no token at all the refresh cookie may
+  // still hold a session (the token is short, and storage can be cleared), so the
+  // check is made then too; the client tries the cookie on a 401 by itself.
   useEffect(() => {
     let cancelled = false
 
     async function restore() {
-      if (!api.getToken()) {
-        setLoading(false)
-        return
-      }
       try {
         const me = await api.getMe()
         if (!cancelled) setUser(me)
@@ -50,9 +48,14 @@ export function AuthProvider({ children }) {
     setUser(null)
   }, [])
 
+  const signOutEverywhere = useCallback(async () => {
+    await api.logoutEverywhere().catch(() => {})
+    setUser(null)
+  }, [])
+
   const value = useMemo(
-    () => ({ user, loading, unreachable, signIn, signOut }),
-    [user, loading, unreachable, signIn, signOut],
+    () => ({ user, loading, unreachable, signIn, signOut, signOutEverywhere }),
+    [user, loading, unreachable, signIn, signOut, signOutEverywhere],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

@@ -1,0 +1,204 @@
+# Reference Caddyfile for api.stomatalworld.app.
+#
+# The live Caddyfile is on the Lightsail host, not in this repository, and nobody
+# has compared the two. Treat this as the configuration to diff against
+# /etc/caddy/Caddyfile and adopt, not as a record of what is running. Two things
+# below are guesses about the host and are marked ASSUMED; check them first.
+#
+# WHY THIS EXISTS. Nothing limits request rates anywhere. One unauthenticated
+# client was measured sustaining 664 requests a second against
+# POST /api/v1/plants/{slug}/view, every one answered 204, none refused, and each
+# of those is a database write. The infrastructure is one Lightsail instance in
+# front of one RDS db.t4g.micro, with no WAF and no autoscaling, so a single laptop
+# with a loop can take the shop's orders and sign-in offline. The shop's own pages
+# are static files on CloudFront and never touch this API, so honest traffic here
+# is small: QR scans reporting themselves, cart and checkout, sign-in. The limits
+# below sit well above that and far below the 664.
+#
+# THIS NEEDS A CUSTOM CADDY BUILD. `rate_limit` is not part of Caddy. It is a
+# community module (github.com/mholt/caddy-ratelimit, "not an official repository
+# of the Caddy Web Server organization"), and the stock Caddy from the apt package
+# does not contain it; a Caddyfile that uses it will fail to load there with an
+# unknown-directive error. It has to be compiled in with xcaddy. This was checked
+# against the module's README when this file was written; re-check if a Caddy
+# release says it has been folded in.
+#
+#   # on any machine with Go installed (the Lightsail box is fine, or a laptop
+#   # building for linux/arm64 or linux/amd64 to match the box: `uname -m`)
+#   go install github.com/caddyserver/xcaddy/cmd/xcaddy@latest
+#   xcaddy build --with github.com/mholt/caddy-ratelimit
+#
+#   sudo systemctl stop caddy
+#   sudo cp /usr/bin/caddy /usr/bin/caddy.stock      # keep the way back
+#   sudo cp ./caddy /usr/bin/caddy
+#   sudo caddy validate --config /etc/caddy/Caddyfile
+#   sudo systemctl start caddy
+#
+# `apt upgrade` will replace /usr/bin/caddy with the stock binary and silently
+# remove the module, after which Caddy refuses to start on the next restart. Run
+# `sudo apt-mark hold caddy` after installing the custom binary, and rebuild
+# deliberately when you want a newer Caddy.
+#
+# FALLBACK IF YOU WOULD RATHER NOT REBUILD CADDY. See the bottom of this file:
+# fail2ban reading Caddy's access log gives per-path limiting with the stock
+# binary, at the cost of reacting after a burst rather than during it.
+#
+# STATE IS IN MEMORY. The module keeps its counters in Caddy's memory, so a Caddy
+# restart gives every client a fresh allowance. That is acceptable for a single
+# instance. It also survives `caddy reload`, so config changes do not reset it.
+
+{
+	# Where certificate and renewal contact mail goes. Replace with a real address.
+	# email owner@example.com
+}
+
+api.stomatalworld.app {
+	encode zstd gzip
+
+	# One JSON access log. The fail2ban fallback below reads this; it is useful on
+	# its own for seeing who is hitting what.
+	log {
+		output file /var/log/caddy/api-access.log {
+			roll_size 50mb
+			roll_keep 5
+		}
+		format json
+	}
+
+	rate_limit {
+		# Every zone is keyed on {remote_host}: the TCP peer. Caddy is the first hop
+		# (the API is not behind CloudFront or a load balancer), so this is the
+		# real client, and a caller cannot choose it. Do NOT key on
+		# {http.request.header.X-Forwarded-For}: the caller writes that header.
+		#
+		# If this ever moves behind a CDN or load balancer, every client will look
+		# like the same address and the zones will throttle the whole shop at once;
+		# that is the moment to add `trusted_proxies` and key on {client_ip}.
+		#
+		# A request that matches several zones is counted in each, and refused if
+		# any is full. A beacon therefore also spends from the global bucket.
+
+		# ANALYTICS BEACONS: 30 per minute per address.
+		# These are fired by the page, one per plant viewed or QR scanned. A person
+		# in the nursery scanning plant after plant manages perhaps one a few
+		# seconds, so 10 a minute is a busy customer; 30 leaves room for a household
+		# sharing one phone connection or a class sharing one college Wi-Fi address
+		# (they all arrive from one IP) without ever noticing. The attack is the
+		# opposite shape: 664 a second is about 40,000 a minute, 1,300 times the
+		# allowance. A lost beacon costs one uncounted scan, so this is the
+		# bucket to keep tight; the page does not retry them.
+		# Note GET, HEAD and OPTIONS are not counted here, only the writes.
+		zone beacons {
+			match {
+				method POST
+				path /api/v1/plants/*/view /api/v1/plants/*/tap /api/v1/plants/taps
+			}
+			key {remote_host}
+			events 30
+			window 1m
+		}
+
+		# SIGN-IN: 10 per minute per address, shared by the admin login and the
+		# customer account endpoints (two zones so one cannot starve the other).
+		# A person signs in once, mistypes a couple of times, perhaps asks for a
+		# code or reset: five or so requests in a minute is already unusual. This
+		# is a second line behind the app's own lockout in login_guard, which
+		# counts failures per client and per account and knows nothing about
+		# requests that never reach it. Account endpoints can send email, so
+		# they are also the ones that cost money when flooded. Ten a minute from
+		# a shared address (a shop counter, a family) is still comfortable.
+		zone admin_login {
+			match {
+				method POST
+				path /api/v1/auth/login
+			}
+			key {remote_host}
+			events 10
+			window 1m
+		}
+
+		zone account_auth {
+			match {
+				path /api/v1/account/auth/*
+			}
+			key {remote_host}
+			events 10
+			window 1m
+		}
+
+		# GLOBAL BACKSTOP: 300 per minute per address (5 a second sustained).
+		# Catches everything the zones above do not name: catalogue reads, cart,
+		# checkout, order lookups, the admin dashboard. A browsing customer with
+		# a cart makes tens of calls a minute at the very most, and a browser's
+		# CORS preflight (OPTIONS) doubles the count for cross-origin calls, since
+		# the shop and the API are on different hosts. 300 is roughly five times
+		# the heaviest honest minute we can picture. The admin dashboard loading
+		# a page of plants and photos is the busiest legitimate client; if the
+		# owner ever reports being throttled while editing, raise this first.
+		# It is a backstop, not a tight limit: it exists so that an endpoint
+		# nobody thought to name is still not open to 664 a second.
+		zone global {
+			key {remote_host}
+			events 300
+			window 1m
+		}
+	}
+
+	# Plain HTTP is 308-redirected to HTTPS automatically by Caddy, and it obtains
+	# and renews the certificate itself. Nothing to configure for either.
+	#
+	# ASSUMED: uvicorn listens on 127.0.0.1:8000. Check with
+	# `systemctl cat stomatal-api` and change the port here if it differs.
+	#
+	# reverse_proxy sets X-Forwarded-For itself, from the real peer address. Keep it
+	# that way: DEPLOY.md explains why the login lockout depends on it.
+	reverse_proxy 127.0.0.1:8000
+}
+
+# ---------------------------------------------------------------------------
+# FALLBACK WITHOUT A CUSTOM CADDY: fail2ban on the access log above.
+#
+# Works with the stock Caddy binary. It does not refuse requests during a burst:
+# it reads the log, and after a client has made too many matching requests it
+# bans the address at the firewall for a while. At 664 a second that is a
+# fraction of a second of flood before the ban lands, against hours without it,
+# which is a fair trade for not maintaining a Caddy build. Banned clients get
+# a dropped connection rather than a 429.
+#
+# /etc/fail2ban/filter.d/caddy-beacons.conf
+#   [Definition]
+#   failregex = ^.*"remote_ip":"<HOST>".*"method":"POST".*"uri":"/api/v1/plants/(?:[^/"]+/(?:view|tap)|taps)[^"]*"
+#   datepattern = "ts":{EPOCH}
+#
+# /etc/fail2ban/filter.d/caddy-auth.conf
+#   [Definition]
+#   failregex = ^.*"remote_ip":"<HOST>".*"uri":"/api/v1/(?:auth/login|account/auth/)[^"]*"
+#   datepattern = "ts":{EPOCH}
+#
+# /etc/fail2ban/jail.d/caddy.local
+#   [caddy-beacons]
+#   enabled  = true
+#   filter   = caddy-beacons
+#   logpath  = /var/log/caddy/api-access.log
+#   port     = http,https
+#   maxretry = 60
+#   findtime = 60
+#   bantime  = 1h
+#
+#   [caddy-auth]
+#   enabled  = true
+#   filter   = caddy-auth
+#   logpath  = /var/log/caddy/api-access.log
+#   port     = http,https
+#   maxretry = 20
+#   findtime = 60
+#   bantime  = 1h
+#
+# The thresholds are doubled against the zones above because a ban is a harsher
+# response than a 429 and a shared address (a college Wi-Fi) should not be cut
+# off for an ordinary busy minute. Test the regexes before enabling:
+#   fail2ban-regex /var/log/caddy/api-access.log /etc/fail2ban/filter.d/caddy-beacons.conf
+# The JSON field names ("remote_ip", "uri", "method", "ts") are Caddy's own; check
+# one real line of the log, since the filter silently matches nothing if they differ.
+# Caddy's log lines nest the request under "request", which the patterns above
+# tolerate because `.*` spans the nesting.

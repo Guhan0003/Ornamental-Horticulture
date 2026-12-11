@@ -426,6 +426,140 @@ def test_twenty_codes_an_hour_per_client(account_client, outbox, monkeypatch):
     assert "Try again in" in response.json()["detail"]
 
 
+def _fill_the_hour(db_session, how_many):
+    """
+    Rows as if that many codes had gone out this hour, each to its own phone from
+    its own address, so that no per-destination or per-client limit is anywhere
+    near. The first is the oldest, which is the one the wait is counted from.
+    """
+    now = datetime.now(timezone.utc)
+    for n in range(how_many):
+        db_session.add(
+            OtpChallenge(
+                channel="whatsapp",
+                destination=f"+9190000{n:05d}",
+                purpose="sign_in",
+                code_hash="0" * 64,
+                expires_at=now + timedelta(minutes=10),
+                ip=f"10.1.{n // 250}.{n % 250}",
+                created_at=now - timedelta(minutes=30) + timedelta(seconds=n),
+            )
+        )
+    db_session.commit()
+
+
+def test_the_hourly_ceiling_on_all_codes_refuses_once_reached(
+    asha, account_client, outbox, db_session, monkeypatch
+):
+    monkeypatch.setattr(settings, "OTP_MAX_PER_HOUR", 40)
+    _fill_the_hour(db_session, 40)
+
+    response = send(account_client)
+    assert response.status_code == 429
+    assert "Try again in" in response.json()["detail"]
+    assert outbox.emails == [] and outbox.codes == {}
+    assert count(db_session, OtpChallenge) == 40
+
+
+def test_below_the_ceiling_codes_go_out_as_before(
+    asha, account_client, outbox, db_session, monkeypatch
+):
+    monkeypatch.setattr(settings, "OTP_MAX_PER_HOUR", 40)
+    _fill_the_hour(db_session, 39)
+
+    assert send(account_client).status_code == 202
+    assert EMAIL in outbox.codes
+    # That was the fortieth, so the next, from anyone, is the one refused.
+    assert send(account_client, PHONE, "phone").status_code == 429
+
+
+def test_the_ceiling_counts_across_destinations_and_clients(
+    account_client, outbox, db_session, monkeypatch
+):
+    monkeypatch.setattr(settings, "OTP_RESEND_SECONDS", 0)
+    monkeypatch.setattr(settings, "OTP_MAX_PER_HOUR", 30)
+    # Thirty codes, each to its own phone and its own address: no phone has
+    # had more than one, and no address more than one, so only the total sees them.
+    _fill_the_hour(db_session, 30)
+    per_phone = db_session.scalars(
+        select(func.count()).select_from(OtpChallenge).group_by(OtpChallenge.destination)
+    ).all()
+    per_client = db_session.scalars(
+        select(func.count()).select_from(OtpChallenge).group_by(OtpChallenge.ip)
+    ).all()
+    assert max(per_phone) == 1 and max(per_client) == 1
+
+    # A newcomer from an address and a phone never seen before is turned away.
+    response = send(account_client, "+919123456789", "phone", purpose="sign_up")
+    assert response.status_code == 429
+    assert outbox.codes == {}
+
+
+def test_the_ceiling_covers_the_no_account_email_too(
+    account_client, outbox, db_session, monkeypatch
+):
+    monkeypatch.setattr(settings, "OTP_MAX_PER_HOUR", 30)
+    _fill_the_hour(db_session, 30)
+
+    # An email with no account would be sent the no-account email, which costs
+    # the shop a send as well, so it is refused the same way.
+    response = send(account_client, NOBODY)
+    assert response.status_code == 429
+    assert outbox.emails == []
+
+
+def test_the_ceiling_is_a_429_with_a_retry_after_that_ends_when_the_oldest_ages_out(
+    asha, account_client, outbox, db_session, monkeypatch
+):
+    monkeypatch.setattr(settings, "OTP_MAX_PER_HOUR", 30)
+    _fill_the_hour(db_session, 30)
+
+    response = send(account_client)
+    assert response.status_code == 429
+    # The oldest row is about 30 minutes old, so about 30 minutes remain.
+    assert 29 * 60 <= int(response.headers["Retry-After"]) <= 30 * 60
+    assert response.json()["detail"] == "Too many codes asked for. Try again in 30 minutes."
+
+
+def test_the_ceiling_comes_back_as_the_hour_rolls_on(
+    asha, account_client, outbox, db_session, monkeypatch
+):
+    monkeypatch.setattr(settings, "OTP_MAX_PER_HOUR", 30)
+    _fill_the_hour(db_session, 30)
+    assert send(account_client).status_code == 429
+
+    for row in db_session.scalars(select(OtpChallenge)):
+        row.created_at -= timedelta(minutes=31)
+    db_session.commit()
+    assert send(account_client).status_code == 202
+
+
+def test_hitting_the_ceiling_is_logged_as_an_error_for_the_owner(
+    asha, account_client, outbox, db_session, caplog, monkeypatch
+):
+    monkeypatch.setattr(settings, "OTP_MAX_PER_HOUR", 30)
+    _fill_the_hour(db_session, 30)
+
+    with caplog.at_level(logging.ERROR, logger="stomatalworld.otp"):
+        send(account_client)
+
+    [record] = [r for r in caplog.records if r.name == "stomatalworld.otp"]
+    assert record.levelno == logging.ERROR
+    assert "OTP_MAX_PER_HOUR" in record.getMessage() and "30" in record.getMessage()
+
+
+def test_an_ordinary_refusal_is_not_logged_as_an_error(
+    asha, account_client, outbox, caplog, monkeypatch
+):
+    monkeypatch.setattr(settings, "OTP_RESEND_SECONDS", 0)
+    for _ in range(otp.MAX_CODES_PER_DESTINATION_PER_HOUR):
+        send(account_client)
+
+    with caplog.at_level(logging.ERROR, logger="stomatalworld.otp"):
+        assert send(account_client).status_code == 429
+    assert [r for r in caplog.records if r.name == "stomatalworld.otp"] == []
+
+
 def test_the_hourly_allowance_comes_back(asha, account_client, outbox, db_session, monkeypatch):
     monkeypatch.setattr(settings, "OTP_RESEND_SECONDS", 0)
     for _ in range(otp.MAX_CODES_PER_DESTINATION_PER_HOUR):
