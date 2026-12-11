@@ -540,3 +540,55 @@ class OrderNumberCounter(Base):
 
     day: Mapped[str] = mapped_column(String(6), primary_key=True)
     last: Mapped[int] = mapped_column(Integer)
+
+
+# Who gave the money back. The shop does it in the provider's own dashboard
+# today, so "manual" is the only one; a provider-API refund would add its name.
+REFUND_METHODS = ("manual",)
+
+
+class Refund(Base):
+    """
+    Money given back, written down once it has been.
+
+    The shop refunds in PayU's own dashboard — nothing here moves money. This is
+    the record that it happened, so a refund that is due stops being due
+    (services/orders/views.refunds_due) and the books say who did it and when.
+
+    Kept apart from `payment_records` on purpose. A record states what was true
+    when the money arrived and is frozen by triggers; a refund is a later, separate
+    fact. One payment may be refunded in parts, so there can be several rows.
+
+    `reference` is the provider's own id for the refund (PayU's request id, or the
+    UTR the bank gives), which is what ties this row to the money that moved. It
+    is required: a refund nobody can trace is not a record of anything.
+    """
+
+    __tablename__ = "refunds"
+    __table_args__ = (
+        CheckConstraint("amount_minor > 0", name="ck_refunds_amount_positive"),
+        CheckConstraint(_one_of("method", REFUND_METHODS), name="ck_refunds_method"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(
+        ForeignKey("orders.id", ondelete="CASCADE"), index=True
+    )
+    # The attempt the money came in on. SET NULL rather than CASCADE: the refund
+    # happened whatever becomes of the attempt row.
+    payment_id: Mapped[int | None] = mapped_column(
+        ForeignKey("payments.id", ondelete="SET NULL"), nullable=True
+    )
+    amount_minor: Mapped[int] = mapped_column(Integer)
+    currency: Mapped[str] = mapped_column(String(3), default="INR")
+    method: Mapped[str] = mapped_column(String(20), default="manual")
+    # PayU's refund id, or the bank's UTR. Unique per order, so the same refund
+    # keyed in twice is refused rather than counted twice.
+    reference: Mapped[str] = mapped_column(String(120))
+    note: Mapped[str] = mapped_column(String(500), default="")
+    # "admin": the shop. Kept so the books say who, as order_events does.
+    actor: Mapped[str] = mapped_column(String(20), default="admin")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+Index("ix_refunds_order_reference", Refund.order_id, Refund.reference, unique=True)

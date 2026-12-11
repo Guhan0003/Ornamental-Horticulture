@@ -202,6 +202,12 @@ class Settings(BaseSettings):
     INVOICE_ADDRESS: str = ""
     INVOICE_GSTIN: str = ""
 
+    # Where the shop is told that money needs a person: an after-payment task
+    # that gave up, or a refund that is owed (app/services/orders/alerts.py,
+    # swept by scripts/tick.py). Empty falls back to ADMIN_EMAIL, so the alerts
+    # reach the dashboard login by default rather than nobody.
+    ALERT_EMAIL: str = ""
+
     @property
     def is_production(self) -> bool:
         return self.ENVIRONMENT.lower() == "production"

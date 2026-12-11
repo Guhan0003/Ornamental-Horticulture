@@ -60,8 +60,72 @@ The FastAPI app from `backend/` runs on the Lightsail instance. Its environment:
 role that can write to the bucket. The laptop uses an IAM user, `stomatal-photos`,
 for the same two variables. Neither value belongs in the frontend or in git.
 
-`TRUST_PROXY_HEADERS` stays off. Clients connect to this instance directly, and a
-forged `X-Forwarded-For` would reset the login lockout.
+`ALERT_EMAIL` is where the shop is told that money needs a person: an
+after-payment task that gave up, or a refund that is owed. Left empty it falls
+back to `ADMIN_EMAIL`, so the alerts reach the dashboard login rather than
+nobody. They are only as good as `EMAIL_PROVIDER`, so that has to be a real
+sender, not `console`.
+
+**`TRUST_PROXY_HEADERS` stays off — and leave it off.** Caddy now terminates TLS
+in front of uvicorn, so this instance is *not* reached directly any more. It still
+keys the lockout on the real client address, because uvicorn's own
+`--proxy-headers` (on by default, trusting `127.0.0.1`) rewrites `request.client`
+to the right-most untrusted hop before the app sees it. Turning
+`TRUST_PROXY_HEADERS` on would make `login_guard.client_key` read the *left-most*
+`X-Forwarded-For` entry instead, which Caddy lets the caller prepend — handing a
+password guesser a fresh allowance on every request. Two things to keep true:
+
+- uvicorn must not be started with `--forwarded-allow-ips '*'`. Check with
+  `systemctl cat stomatal-api | grep -i forwarded-allow-ips`. With `*`, uvicorn
+  takes the left-most entry too, and the lockout can be stepped around the same way.
+- Caddy must keep setting `X-Forwarded-For` itself (its `reverse_proxy` default).
+
+## Housekeeping (the tick)
+
+Three things have to happen without a customer, and nothing on the host did them
+until the timer existed: unpaid orders that waited past `PAYMENT_WINDOW` were only
+expired when somebody happened to read an order, a confirmation email that failed
+was never retried, and a customer who paid and closed the tab before PayU sent
+them back (with the webhook missed too) sat `awaiting_payment` until they came
+back by themselves.
+
+`backend/scripts/tick.py` does all three, plus the alert sweep. Install it once:
+
+```bash
+sudo cp deploy/stomatal-tick.service deploy/stomatal-tick.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now stomatal-tick.timer
+```
+
+Check it:
+
+```bash
+systemctl list-timers stomatal-tick.timer
+```
+
+```bash
+journalctl -u stomatal-tick.service -n 50
+```
+
+A round that finds nothing to do logs nothing and costs two indexed queries. The
+unit runs as `ubuntu` from `/opt/stomatalworld/backend` with the API's own
+interpreter and `.env`, so it can never work on a different database from the one
+serving customers.
+
+## Refunds
+
+The shop refunds in PayU's own dashboard; nothing in this code moves money. What
+the code does is **record** that it moved, which is what makes an order stop
+saying "Refund due": open the order in the dashboard, *Record a refund*, and put
+in the amount and PayU's refund id (or the bank's UTR). A full refund sets the
+order's payment status to `refunded`; a partial one leaves it paid and shows what
+is still out. The same refund keyed in twice is refused rather than counted twice.
+
+Migration `0012` adds the `refunds` table, so run `alembic upgrade head` before
+the code that uses it, as for any schema change. Reading an order tolerates the
+table being missing (it shows no refunds rather than failing), so a deploy that
+gets ahead of its migration degrades instead of breaking every order; recording
+one does not.
 
 Checks:
 

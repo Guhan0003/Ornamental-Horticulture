@@ -2480,3 +2480,39 @@ body.is-slip {
 .ord-page.is-selecting .ord-notice {
   bottom: calc(5.25rem + env(safe-area-inset-bottom));
 }
+
+/* ---------------- recording a refund ---------------- */
+
+/* A sub-heading inside an order's section, for "Refunded" under Payment. */
+.ord-section__sub {
+  margin: 1.1rem 0 0.4rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-dim, #a9bcae);
+}
+
+/*
+ * Set apart from the facts above it, because it writes to the books: a refund
+ * keyed in wrong is a number the shop will reconcile against its bank later.
+ */
+.ord-refund {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 0.9rem;
+  padding: 0.9rem;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 0.7rem;
+}
+
+.ord-refund .admin__hint {
+  margin: 0;
+}
+
+.ord-refund__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}

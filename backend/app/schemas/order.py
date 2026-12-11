@@ -254,15 +254,45 @@ class BoardFields(BaseModel):
     paid_at: datetime | None
 
 
+class RefundRead(BaseModel):
+    """One refund the shop has recorded. Money it moved itself, written down."""
+
+    amount_minor: int
+    currency: str
+    # PayU's refund id, or the bank's UTR: what ties this to the money.
+    reference: str
+    note: str
+    actor: str
+    at: datetime
+
+
+class RefundCreate(BaseModel):
+    """A refund the shop has already made, being written down."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # Paise, as everywhere else. Above zero, and the service refuses more than
+    # is left to refund on the order.
+    amount_minor: int = Field(gt=0)
+    # Required: a refund nobody can trace is not a record of anything.
+    reference: str = Field(min_length=1, max_length=120)
+    note: Text(500) = ""
+
+
 class AdminOrderRead(OrderFields, BoardFields):
     account_deleted: bool
     events: list[AdminEvent]
     payments: list[PaymentRead]
+    refunds: list[RefundRead]
+    # What arrived, and what has gone back. Paise.
+    paid_minor: int
+    refunded_minor: int
     # The next forward step, the one button to make prominent; null when none.
     next_status: OrderStatus | None
     can_cancel: bool
     can_mark_paid: bool
     can_invoice: bool
+    can_refund: bool
 
 
 class OrderLine(BaseModel):

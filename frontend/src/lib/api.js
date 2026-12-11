@@ -425,6 +425,20 @@ export async function downloadOrderInvoice(publicId, number = '') {
 export const markOrderPaid = (publicId, note = '') =>
   request(`${orderPath(publicId)}/payment`, { method: 'POST', body: body({ status: 'paid', note }), auth: true })
 
+/**
+ * Write down a refund the shop has already made in PayU (or by UPI).
+ *
+ * Nothing here moves money: this records that it moved, which is what stops the
+ * order showing "Refund due". `reference` is PayU's refund id or the bank's UTR,
+ * and `amountMinor` is paise. Returns the order.
+ */
+export const recordOrderRefund = (publicId, { amountMinor, reference, note = '' }) =>
+  request(`${orderPath(publicId)}/refund`, {
+    method: 'POST',
+    body: body({ amount_minor: amountMinor, reference, note }),
+    auth: true,
+  })
+
 /** Upload a photo; returns { url, placeholder, background, width, height, size_bytes }. */
 export function uploadImage(file) {
   const form = new FormData()

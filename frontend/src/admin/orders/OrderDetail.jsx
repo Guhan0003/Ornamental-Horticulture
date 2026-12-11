@@ -13,6 +13,7 @@ import {
   whatsappLink,
 } from './board.js'
 import { BackStep, NextAction, Photo, StageTrack } from './OrderCard.jsx'
+import RefundForm from './RefundForm.jsx'
 
 const PROVIDER = { payu: 'PayU', razorpay: 'Razorpay', simulated: 'Test', manual: 'Collected by the shop' }
 const ATTEMPT = { created: 'Started', succeeded: 'Paid', failed: 'Failed' }
@@ -49,7 +50,7 @@ function Row({ label, children }) {
  * Never shown: row ids, card details, PayU's stored message, the email retry
  * (that is the Payments page's).
  */
-export default function OrderDetail({ order, error, message, onUndo, onBack, onAsk }) {
+export default function OrderDetail({ order, error, message, onUndo, onBack, onAsk, onRefund }) {
   const back = useRef(null)
   const [invoice, setInvoice] = useState({ busy: false, error: '' })
 
@@ -232,11 +233,31 @@ export default function OrderDetail({ order, error, message, onUndo, onBack, onA
               <Row label="Why it failed">{payment.status === 'failed' ? payment.failure_reason : null}</Row>
             </dl>
           ))}
+          {order.refunds?.length > 0 && (
+            <>
+              <h3 className="ord-section__sub">Refunded</h3>
+              {order.refunds.map((given) => (
+                <dl key={given.reference} className="ord-facts">
+                  <Row label="Amount">{formatRupees(given.amount_minor)}</Row>
+                  <Row label="Reference">{given.reference}</Row>
+                  <Row label="When">{indiaWhen(given.at)}</Row>
+                  <Row label="Note">{given.note}</Row>
+                </dl>
+              ))}
+              {order.refunded_minor < order.paid_minor && (
+                <p className="admin__hint">
+                  {formatRupees(order.paid_minor - order.refunded_minor)} of{' '}
+                  {formatRupees(order.paid_minor)} is still out.
+                </p>
+              )}
+            </>
+          )}
           {order.can_mark_paid && (
             <button type="button" className="btn btn--ghost" onClick={() => onAsk(order, 'paid')}>
               Mark paid
             </button>
           )}
+          {order.can_refund && onRefund && <RefundForm order={order} onRefund={onRefund} />}
         </section>
 
         <section className="ord-section" aria-labelledby="ord-history">

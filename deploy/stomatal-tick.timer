@@ -1,0 +1,23 @@
+# Runs stomatal-tick.service once a minute.
+#
+# A minute, because that is the shortest back-off an after-payment task uses, and
+# because PAYMENT_WINDOW is 30 minutes: a plant is off sale for at most a minute
+# longer than it has to be.
+
+[Unit]
+Description=Run the StomatalWorld API housekeeping every minute
+
+[Timer]
+# One minute after boot, then every minute after the last run finished. Measuring
+# from the finish rather than the start means a slow round never overlaps itself.
+OnBootSec=1min
+OnUnitActiveSec=1min
+# Spread the runs a little so a restart doesn't line them up with anything else.
+RandomizedDelaySec=5
+# Catch up once after the host (or the timer) has been down, rather than running
+# every minute it missed.
+Persistent=false
+Unit=stomatal-tick.service
+
+[Install]
+WantedBy=timers.target

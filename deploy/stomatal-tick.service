@@ -1,0 +1,38 @@
+# The minute's housekeeping for the API: expiring unpaid orders (and finding the
+# ones PayU says were paid after all), and retrying after-payment tasks.
+#
+# Install on the Lightsail host:
+#   sudo cp deploy/stomatal-tick.service deploy/stomatal-tick.timer /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now stomatal-tick.timer
+#
+# Check it:
+#   systemctl list-timers stomatal-tick.timer
+#   journalctl -u stomatal-tick.service -n 50
+#
+# Type=oneshot: the timer starts it, it does one round and exits. It is not a
+# daemon, so nothing to restart and nothing to leak.
+
+[Unit]
+Description=StomatalWorld API housekeeping (unpaid orders, after-payment tasks)
+Documentation=https://github.com/Guhan0003/Ornamental-Horticulture/blob/main/DEPLOY.md
+# No point running before the API's own database is reachable.
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/opt/stomatalworld/backend
+# Same interpreter and same .env as the API itself, so it can never run against
+# a different database from the one serving customers.
+ExecStart=/opt/stomatalworld/backend/.venv/bin/python scripts/tick.py
+# A round that cannot finish in a minute is stuck; let the next one try instead
+# of piling up.
+TimeoutStartSec=50
+
+# It only needs its own folder and the network.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/stomatalworld/backend

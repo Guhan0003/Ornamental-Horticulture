@@ -380,6 +380,22 @@ export default function Orders() {
     }
   }
 
+  /**
+   * Write down a refund the shop has already made. Throws on refusal so the form
+   * can show why (too much, already recorded, nothing paid) and stay open.
+   */
+  async function recordRefund(order, { amountMinor, reference, note }) {
+    const updated = await api.recordOrderRefund(order.public_id, { amountMinor, reference, note })
+    applyOrder(updated)
+    setMessage(
+      updated.payment_status === 'refunded'
+        ? `${updated.number} refunded in full.`
+        : `${updated.number}: refund recorded.`,
+    )
+    refresh()
+    return updated
+  }
+
   /** Undo the last single step forward: straight back, no question (Undo is the answer). */
   async function undo() {
     const move = lastMove
@@ -685,6 +701,7 @@ export default function Orders() {
           onUndo={lastMove ? undo : null}
           onBack={closeOrder}
           onAsk={askTo}
+          onRefund={recordRefund}
         />
       )}
 

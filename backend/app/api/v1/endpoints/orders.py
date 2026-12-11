@@ -12,6 +12,7 @@ The shop's orders, under /api/v1/orders. Every route needs the admin login.
     POST /orders/{public_id}/status          {to, from_status?, note?, reason?}
     POST /orders/bulk-status                 {moves: [{public_id, from_status, to}]}
     POST /orders/{public_id}/payment         {status: "paid", note?}
+    POST /orders/{public_id}/refund          {amount_minor, reference, note?}
 
 Answers are private (no-store), like the customer's own: they hold addresses.
 """
@@ -32,9 +33,19 @@ from app.schemas.order import (
     OrderDay,
     OrderStatus,
     PickList,
+    RefundCreate,
     StatusChange,
 )
-from app.services.orders import cancelling, dashboard, invoice, payments, picking, queries, views
+from app.services.orders import (
+    cancelling,
+    dashboard,
+    invoice,
+    payments,
+    picking,
+    queries,
+    refunds,
+    views,
+)
 
 router = APIRouter(route_class=PrivateRoute, dependencies=[Depends(get_current_admin)])
 
@@ -141,4 +152,28 @@ def change_status(public_id: str, data: StatusChange, db: DbSession):
 def mark_paid(public_id: str, data: MarkPaid, db: DbSession):
     """The money was collected (cash or UPI). Only for an order whose payment is due (409 not_due)."""
     order = payments.mark_paid(db, _order(db, public_id), data.note)
+    return views.for_admin(db, order)
+
+
+@router.post("/{public_id}/refund", response_model=AdminOrderRead)
+def record_refund(public_id: str, data: RefundCreate, db: DbSession):
+    """
+    Write down a refund the shop has already made in PayU (or by UPI). Nothing
+    here moves money; this is the record that it moved, and it is what stops the
+    order showing "Refund due".
+
+    `reference` is PayU's refund id or the bank's UTR, and is required. A full
+    refund sets the payment status to `refunded`; a partial one leaves it paid.
+
+    409 not_paid (nothing arrived), refund_too_much (more than is left), or
+    refund_already_recorded (that reference is already on this order).
+    """
+    order = _order(db, public_id)
+    refunds.record(
+        db,
+        order,
+        amount_minor=data.amount_minor,
+        reference=data.reference,
+        note=data.note,
+    )
     return views.for_admin(db, order)

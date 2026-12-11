@@ -37,6 +37,10 @@ from app.services.email_page import (
 from app.services.orders import statuses as s
 from app.services.orders.views import items_of
 from app.services.providers.email import get_email_sender
+# Shared with the refund timeline, which cannot import this module (it is read
+# by orders.views, which orders.refunds is read by). Re-exported so every
+# existing `emails.rupees(...)` keeps working.
+from app.services.rupees import rupees
 
 logger = logging.getLogger("stomatalworld.orders")
 
@@ -48,23 +52,6 @@ class OrderEmail(NamedTuple):
     subject: str
     text: str
     html: str
-
-
-def rupees(minor: int) -> str:
-    """Paise as the shop writes prices: ₹1,23,456 or ₹399.50, Indian grouping."""
-    whole, paise = divmod(abs(minor), 100)
-    digits = str(whole)
-    if len(digits) > 3:
-        head, tail = digits[:-3], digits[-3:]
-        groups = []
-        while len(head) > 2:
-            groups.insert(0, head[-2:])
-            head = head[:-2]
-        if head:
-            groups.insert(0, head)
-        digits = ",".join(groups) + "," + tail
-    sign = "-" if minor < 0 else ""
-    return f"{sign}₹{digits}" + (f".{paise:02d}" if paise else "")
 
 
 def _payment_line(order: Order) -> str:

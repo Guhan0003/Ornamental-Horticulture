@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.models.order import Order, OrderEvent, OrderItem, Payment, PaymentRecord
+from app.services.orders import refunds as refunds_service
 from app.services.orders import statuses as s
 from app.services.orders.invoice import can_invoice
 
@@ -183,9 +184,13 @@ def shop_next(order: Order) -> str | None:
 
 def refunds_due(db: Session, orders: list[Order]) -> set[int]:
     """
-    The ids of the orders a refund is due on: cancelled after being paid, or
-    with a payment that arrived when it shouldn't have (after cancelling, or a
-    second one). One query for the whole list. Worked out, never stored.
+    The ids of the orders a refund is still due on: cancelled after being paid,
+    or with a payment that arrived when it shouldn't have (after cancelling, or a
+    second one) — minus the ones the shop has since paid back.
+
+    One query for the whole list. Worked out, never stored: `refund_due` on a
+    payment record says a refund was owed when the money arrived and is frozen
+    there, and the refund rows say what has gone back since.
     """
     due = {
         order.id
@@ -201,6 +206,7 @@ def refunds_due(db: Session, orders: list[Order]) -> set[int]:
                 .distinct()
             )
         )
+        due -= refunds_service.fully_refunded(db, ids)
     return due
 
 
@@ -321,6 +327,9 @@ def payments_of(db: Session, order: Order) -> list[dict]:
 
 def for_admin(db: Session, order: Order) -> dict:
     refund_due = order.id in refunds_due(db, [order])
+    # Asked once each: both the amounts and can_refund are worked out from them.
+    paid = refunds_service.paid_minor(db, order)
+    given_back = refunds_service.refunded_minor(db, order)
     return {
         **_base(order),
         **_board(order, refund_due),
@@ -338,10 +347,25 @@ def for_admin(db: Session, order: Order) -> dict:
             for event in events_of(db, order)
         ],
         "payments": payments_of(db, order),
+        "refunds": [
+            {
+                "amount_minor": refund.amount_minor,
+                "currency": refund.currency,
+                "reference": refund.reference,
+                "note": refund.note,
+                "actor": refund.actor,
+                "at": refund.created_at,
+            }
+            for refund in refunds_service.list_for(db, order)
+        ],
+        "paid_minor": paid,
+        "refunded_minor": given_back,
         "next_status": next_status(order),
         "can_cancel": order.status not in s.FINAL,
         "can_mark_paid": order.payment_status == s.DUE and order.status != s.CANCELLED,
         "can_invoice": can_invoice(order),
+        # A refund can be recorded whenever money arrived and some is still out.
+        "can_refund": paid > given_back,
     }
 
 
