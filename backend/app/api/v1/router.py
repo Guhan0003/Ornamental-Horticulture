@@ -8,6 +8,8 @@ from app.api.v1.endpoints import (
     payments,
     plant_variants,
     plants,
+    review_files,
+    reviews,
     settings,
     views,
 )
@@ -26,6 +28,7 @@ def build_api_router() -> APIRouter:
     api_router.include_router(media.router, prefix="/media", tags=["media"])
     api_router.include_router(views.router, prefix="/views", tags=["views"])
     api_router.include_router(orders.router, prefix="/orders", tags=["orders"])
+    api_router.include_router(reviews.router, prefix="/reviews", tags=["reviews"])
 
     # Customers.
     api_router.include_router(account.router, prefix="/account")
@@ -36,6 +39,8 @@ def build_api_router() -> APIRouter:
     api_router.include_router(
         payments.admin_router, prefix="/admin/payments", tags=["admin: payments"]
     )
+    # Review photos and videos in development; 404 once they are in S3.
+    api_router.include_router(review_files.router, prefix="/review-files", tags=["reviews: files"])
     # A plant's sizes: read by the cart, set from the dashboard.
     api_router.include_router(
         plant_variants.router, prefix="/plants", tags=["plants: sizes"]

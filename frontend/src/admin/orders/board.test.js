@@ -21,6 +21,7 @@ import {
   indiaWhen,
   noticeText,
   pickSummary,
+  reviewMessage,
   searchTerm,
   stageTrack,
   telLink,
@@ -260,4 +261,14 @@ test('after Select, what moved and why any was refused', () => {
     { head: 'Moved 2 orders one step forward.', refused: ['SW-3: Changed meanwhile: it is now packed.'] },
   )
   assert.equal(bulkResultText({ moved: [], refused: [] }).head, 'Nothing was moved.')
+})
+
+test('asking for a review on WhatsApp', () => {
+  const order = { contact_name: 'Asha Raman', contact_phone: '+919876543210', public_id: 'abc', stage: 'delivered' }
+  const message = reviewMessage(order, 'https://www.stomatalworld.app')
+  assert.match(message, /^Hi Asha, how are your new plants/)
+  assert.ok(message.endsWith('https://www.stomatalworld.app/orders/abc'))
+  assert.equal(whatsappLink(order, message), `https://wa.me/919876543210?text=${encodeURIComponent(message)}`)
+  // Left out, it is the stage's own message, as before.
+  assert.match(decodeURIComponent(whatsappLink(order)), /has been delivered/)
 })

@@ -9,9 +9,10 @@ import { money } from './model.js'
 /**
  * The plants, each with its photo, name and size, how many at what price, and
  * (on the review page) what is wrong with it. Works for a preview's lines and an
- * order's items, which name their fields the same way.
+ * order's items, which name their fields the same way. `extra(line)` draws more
+ * under a plant ("Rate this plant", on a delivered order).
  */
-export function Lines({ lines, currency = 'INR' }) {
+export function Lines({ lines, currency = 'INR', extra = null }) {
   return (
     <ul className="ord-lines">
       {lines.map((line, index) => (
@@ -28,6 +29,7 @@ export function Lines({ lines, currency = 'INR' }) {
             {line.problem && (
               <span className={`ord-line__problem ord-line__problem--${line.problem.code}`}>{line.problem.message}</span>
             )}
+            {extra?.(line, index)}
           </span>
           <span className="ord-line__total">
             {line.line_total_minor == null ? '—' : money(line.line_total_minor, currency)}

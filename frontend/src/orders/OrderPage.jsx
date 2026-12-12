@@ -7,6 +7,7 @@ import { AccountPage, LoadError, Section, Skeleton } from '../account/pages/part
 import { usePageTitle, useResource } from '../account/pages/parts/hooks.js'
 import { whatsappLink } from '../lib/commerce.js'
 import { useContact } from '../lib/contactStore.js'
+import RatePlant, { useRatings } from '../reviews/RatePlant.jsx'
 import { Lines, Totals } from './parts.jsx'
 import {
   eventWords,
@@ -67,6 +68,7 @@ export default function OrderPage() {
   // Back from PayU with no word yet (a UPI payment still going through, say):
   // look again every few seconds for a while, so the customer sees it land
   // instead of paying a second time. The server asks PayU on each look.
+  const ratings = useRatings(order.data?.status === 'delivered')
   const reload = order.reload
   useEffect(() => {
     if (!watching) return
@@ -155,7 +157,21 @@ export default function OrderPage() {
       {o.status !== 'cancelled' && o.status !== 'awaiting_payment' && <Steps order={o} />}
 
       <Section title="Plants">
-        <Lines lines={o.items} currency={o.currency} />
+        <Lines
+          lines={o.items}
+          currency={o.currency}
+          extra={(line, index) =>
+            // Two sizes of a plant are one plant to rate.
+            o.items.findIndex((item) => item.plant_slug === line.plant_slug) === index && (
+              <RatePlant
+                orderId={o.public_id}
+                slug={line.plant_slug}
+                name={line.plant_name}
+                rating={ratings[line.plant_slug]}
+              />
+            )
+          }
+        />
         <Totals
           subtotal={o.subtotal_minor}
           delivery={o.delivery_fee_minor}

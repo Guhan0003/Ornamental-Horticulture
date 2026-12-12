@@ -24,6 +24,7 @@ from app.models.plant import Plant, RetiredSlug
 from app.models.plant_tap import PlantTap
 from app.models.plant_variant import PlantVariant
 from app.models.plant_view import PlantView
+from app.models.review import Review, ReviewMedia, ReviewReminder
 from app.models.site_setting import SiteSetting
 
 __all__ = [
@@ -46,6 +47,9 @@ __all__ = [
     "PlantVariant",
     "PlantView",
     "RetiredSlug",
+    "Review",
+    "ReviewMedia",
+    "ReviewReminder",
     "SignInFailure",
     "SiteSetting",
     "User",

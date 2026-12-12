@@ -1410,15 +1410,20 @@
 }
 
 @media (max-width: 40rem) {
+  /* All six in two rows, so the counts beside Orders and Reviews are always in
+     sight: in one row the last three are off the side of a phone. */
   .admin__nav {
     order: 3;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     width: 100%;
-    overflow-x: auto;
-    scrollbar-width: none;
+    border-radius: 1.3rem;
   }
 
   .admin__nav a {
-    flex: 0 0 auto;
+    padding-inline: 0.4rem;
+    text-align: center;
+    white-space: nowrap;
   }
 }
 

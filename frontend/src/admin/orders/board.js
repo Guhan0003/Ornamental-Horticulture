@@ -360,14 +360,23 @@ export function whatsappMessage(order) {
   }
 }
 
+/** The message that asks a customer how their plants are, with the page to rate them on. */
+export function reviewMessage(order, site) {
+  return (
+    `Hi ${firstName(order.contact_name)}, how are your new plants from StomatalWorld? ` +
+    `Your review helps us and other plant lovers: ${site}/orders/${order.public_id}`
+  )
+}
+
 /**
- * A wa.me link that opens a chat with the customer, the message typed in and
- * not sent. Null when the phone is too short to be a real number.
+ * A wa.me link that opens a chat with the customer, `message` (the order's stage
+ * decides it, unless given) typed in and not sent. Null when the phone is too
+ * short to be a real number.
  */
-export function whatsappLink(order) {
+export function whatsappLink(order, message = whatsappMessage(order)) {
   const digits = String(order.contact_phone ?? '').replace(/\D/g, '')
   if (digits.length < 10) return null
-  return `https://wa.me/${digits}?text=${encodeURIComponent(whatsappMessage(order))}`
+  return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`
 }
 
 /**

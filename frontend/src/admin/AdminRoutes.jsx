@@ -11,6 +11,7 @@ import EditPlant from './pages/EditPlant.jsx'
 import Settings from './pages/Settings.jsx'
 import Payments from './pages/Payments.jsx'
 import Orders from './pages/Orders.jsx'
+import Reviews from './pages/Reviews.jsx'
 import PackingSlip from './orders/PackingSlip.jsx'
 
 /**
@@ -69,6 +70,7 @@ export default function AdminRoutes() {
           <Route path="plants/:slug" element={<EditPlant />} />
           <Route path="settings" element={<Settings />} />
           <Route path="orders" element={<Orders />} />
+          <Route path="reviews" element={<Reviews />} />
           <Route path="payments" element={<Payments />} />
         </Route>
 

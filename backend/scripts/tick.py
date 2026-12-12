@@ -3,9 +3,9 @@ The minute's housekeeping: everything that has to happen without a customer.
 
     python scripts/tick.py
 
-Run it from a systemd timer on the API host (deploy/stomatal-tick.timer). Three
-things need doing on a clock, and until this existed all three only happened as
-a side effect of somebody reading an order:
+Run it from a systemd timer on the API host (deploy/stomatal-tick.timer). These
+things need doing on a clock, and until this existed the first three only happened
+as a side effect of somebody reading an order:
 
 - **Orders that waited too long for payment** are cancelled and their stock put
   back on sale (`cancelling.expire_stale`). PayU is asked first, so an order that
@@ -26,6 +26,10 @@ a side effect of somebody reading an order:
   gave up after all eight tries, or a refund that is owed and not yet made. One
   digest every few hours, never one email per item.
 
+- **Reviews** (`reviews.upkeep`): a customer is emailed, some hours after their
+  plants were delivered, to ask how they are; and photos and videos that ended up
+  in no review are deleted.
+
 Safe to run as often as you like, and safe to run twice at once: each order is
 locked and re-checked, and each task is claimed with a short lease before it
 runs. A run that finds nothing to do costs two indexed queries.
@@ -44,6 +48,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.db.session import SessionLocal  # noqa: E402
 from app.services.orders import after_payment, alerts, cancelling  # noqa: E402
+from app.services.reviews import upkeep as review_upkeep  # noqa: E402
 
 logger = logging.getLogger("stomatalworld.tick")
 
@@ -68,6 +73,10 @@ def tick() -> tuple[int, int, bool]:
         ran = after_payment.run_due(db)
         expired = cancelling.expire_stale(db)
         alerted = alerts.sweep(db)
+        # Last, and never raises: a review must not hold up anybody's money.
+        asked, deleted = review_upkeep.run(db)
+        if asked or deleted:
+            logger.info("tick: %s review(s) asked for, %s unused file(s) deleted", asked, deleted)
         return expired, ran, alerted
     finally:
         db.close()

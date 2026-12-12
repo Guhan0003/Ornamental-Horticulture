@@ -1,0 +1,362 @@
+/* Rating a plant (reviews/): the form, the link to it on an order, and the notice
+   that asks. Beside account.css, whose page, labels, inputs and buttons it uses.
+   Phone first. */
+
+body {
+  --rv-star: #c47f0e;
+}
+
+/* ---------------- stars ---------------- */
+
+.rv-stars {
+  display: inline-flex;
+  gap: 0.1rem;
+}
+
+.rv-star {
+  width: 1.05rem;
+  height: 1.05rem;
+  fill: none;
+  stroke: var(--rv-star);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.rv-star.is-full {
+  fill: var(--rv-star);
+}
+
+.rv-rate {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.rv-rate legend {
+  padding: 0;
+}
+
+.rv-rate__row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  /* The stars' own room to be pressed starts left of where they are drawn. */
+  margin-left: -0.35rem;
+}
+
+.rv-rate__star {
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  border-radius: 12px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.rv-rate__star .rv-star {
+  width: 2.3rem;
+  height: 2.3rem;
+}
+
+.rv-rate__star:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.rv-rate__word {
+  margin-left: 0.6rem;
+  color: var(--ink-dim);
+  font-size: 0.95rem;
+}
+
+/* ---------------- the form ---------------- */
+
+.rv-form {
+  display: grid;
+  /* minmax, or a long file name would push the page wider than the phone */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.75rem;
+  margin-top: 1.5rem;
+}
+
+.rv-form__plant {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  margin: 0;
+  font-weight: 500;
+}
+
+.rv-form__plant img {
+  width: 3.5rem;
+  height: 3.5rem;
+  border-radius: 12px;
+  object-fit: cover;
+  background: var(--acct-shade);
+}
+
+.rv-form__body {
+  display: block;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.rv-form__wrong {
+  margin: 0.6rem 0 0;
+  padding: 0.8rem 1rem;
+  border-radius: var(--acct-radius);
+  background: var(--acct-tint);
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+
+.rv-form__wrong a {
+  color: var(--accent);
+  font-weight: 500;
+  text-underline-offset: 0.18em;
+}
+
+.rv-form__post {
+  width: 100%;
+  min-height: 48px;
+}
+
+@media (min-width: 40rem) {
+  .rv-form__post {
+    width: auto;
+    min-width: 12rem;
+  }
+}
+
+.rv-form .acct-field-error {
+  margin-bottom: 0.6rem;
+}
+
+/* ---------------- photos and video ---------------- */
+
+.rv-media__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(5.75rem, 1fr));
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rv-media__list > li {
+  aspect-ratio: 1;
+}
+
+.rv-media__add {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  width: 100%;
+  height: 100%;
+  border: 1.5px dashed var(--line);
+  border-radius: 14px;
+  background: none;
+  color: var(--ink-dim);
+  font: inherit;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+
+.rv-media__add span {
+  font-size: 1.6rem;
+  line-height: 1;
+}
+
+.rv-media__add:focus-visible,
+.rv-tile__remove:focus-visible,
+.rv-rate-link:focus-visible,
+.rv-rated a:focus-visible,
+.rv-notice a:focus-visible,
+.rv-notice button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.rv-tile {
+  position: relative;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--acct-shade);
+}
+
+.rv-tile img,
+.rv-tile video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.rv-tile.is-uploading img,
+.rv-tile.is-uploading video {
+  opacity: 0.45;
+}
+
+.rv-tile__kind,
+.rv-tile__busy {
+  position: absolute;
+  left: 0.4rem;
+  bottom: 0.4rem;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  background: rgba(12, 31, 20, 0.78);
+  color: #fffdf8;
+  font-size: 0.72rem;
+}
+
+.rv-tile__busy {
+  left: 50%;
+  bottom: 50%;
+  translate: -50% 50%;
+  white-space: nowrap;
+}
+
+.rv-tile__failed {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  padding: 0.5rem;
+  background: var(--bg-2);
+  color: var(--acct-danger);
+  font-size: 0.74rem;
+  line-height: 1.3;
+  text-align: center;
+  border: 1px solid currentColor;
+  border-radius: inherit;
+}
+
+/* Drawn small, pressed large. */
+.rv-tile__remove {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #fffdf8;
+  font-size: 1.1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.rv-tile__remove::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  width: 1.55rem;
+  height: 1.55rem;
+  border-radius: 50%;
+  background: rgba(12, 31, 20, 0.78);
+}
+
+.rv-tile__remove {
+  isolation: isolate;
+}
+
+/* ---------------- on an order ---------------- */
+
+.rv-rate-link {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  align-self: flex-start;
+  min-height: 40px;
+  margin-top: 0.45rem;
+  padding: 0.4rem 0.95rem;
+  border-radius: 999px;
+  background: var(--acct-tint);
+  color: var(--accent);
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.rv-rated {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 0.45rem;
+}
+
+.rv-rated a {
+  padding: 0.5rem 0;
+  color: var(--accent);
+  font-size: 0.9rem;
+  text-underline-offset: 0.18em;
+}
+
+/* ---------------- the notice ---------------- */
+
+/* Above the buttons every public page keeps along the bottom. */
+.rv-notice {
+  position: fixed;
+  z-index: 30;
+  left: 50%;
+  bottom: calc(5.4rem + env(safe-area-inset-bottom));
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  width: max-content;
+  max-width: calc(100vw - 1.5rem);
+  padding: 0.4rem 0.3rem 0.4rem 1.1rem;
+  border-radius: 999px;
+  background: #0c1f14;
+  color: #f5f2e9;
+  box-shadow: 0 10px 30px rgba(12, 31, 20, 0.28);
+  animation: rise 0.5s 0.6s cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+
+.rv-notice__title {
+  min-width: 0;
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.25;
+}
+
+.rv-notice__go {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  min-height: 40px;
+  padding: 0 1rem;
+  border-radius: 999px;
+  background: #7fd6a2;
+  color: #06150d;
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.rv-notice__later {
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+  font-size: 1.2rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rv-notice {
+    animation: none;
+  }
+}

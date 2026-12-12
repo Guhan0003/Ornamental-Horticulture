@@ -5,7 +5,8 @@ The users row stays, because orders will point at it and the shop's books have
 to keep adding up. Everything that says who the person was goes: name, email,
 phone, photo, password, the Google link, every saved address's door and phone
 number, every code ever sent to them and every failed password counted against
-them, and their cart and saved plants. Every signed-in device is signed out.
+them, their cart and saved plants, and their reviews with any photos and video.
+Every signed-in device is signed out.
 
 Three things are kept on purpose. Consent records, because they are the shop's
 legal proof of what was agreed to and when. Each address's city, state and
@@ -26,6 +27,7 @@ from app.models.customer import Address, OtpChallenge, User, UserIdentity, UserS
 from app.services import cart, wishlist
 from app.services.accounts import sign_in_guard
 from app.services.orders import records as order_records
+from app.services.reviews import records as review_records
 
 
 def _now() -> datetime:
@@ -73,6 +75,7 @@ def delete_account(db: Session, user: User) -> None:
             address.deleted_at = now
 
     order_records.forget_customer(db, user, now)
+    review_records.forget_customer(db, user, now)
 
     # What they were about to buy and what they saved: nothing needs it now.
     cart.delete_for(db, user)

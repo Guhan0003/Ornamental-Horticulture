@@ -221,6 +221,25 @@ class Settings(BaseSettings):
     # reach the dashboard login by default rather than nobody.
     ALERT_EMAIL: str = ""
 
+    # --- Reviews (REVIEWS.md) ------------------------------------------------
+    # The photos and videos customers add to their reviews. They are private until
+    # the shop publishes a review, so they have a bucket of their own that nobody
+    # can read without a signed link: never S3_BUCKET, whose every file is public.
+    # Empty in production means reviews are stars and words only.
+    REVIEW_S3_BUCKET: str = ""
+    # Where they go on this machine instead, in development. Not MEDIA_ROOT, which
+    # is served to anyone who asks.
+    PRIVATE_MEDIA_ROOT: str = "./media-private"
+    REVIEW_MAX_PHOTOS: int = Field(default=5, ge=0, le=12)
+    REVIEW_MAX_VIDEO_MB: int = Field(default=50, ge=1, le=500)
+    REVIEW_MAX_VIDEO_SECONDS: int = Field(default=30, ge=5, le=300)
+    # How long after an order is marked Delivered the customer is emailed to ask
+    # for a review, if they haven't left one. 0 turns the email off.
+    REVIEW_ASK_AFTER_HOURS: int = Field(default=8, ge=0, le=72)
+    # And only between these hours in India, so nobody's phone buzzes at night.
+    REVIEW_ASK_FROM_HOUR: int = Field(default=9, ge=0, le=23)
+    REVIEW_ASK_UNTIL_HOUR: int = Field(default=20, ge=1, le=24)
+
     @property
     def is_production(self) -> bool:
         return self.ENVIRONMENT.lower() == "production"

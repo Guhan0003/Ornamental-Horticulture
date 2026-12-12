@@ -9,6 +9,7 @@ import {
   formatRupees,
   indiaWhen,
   isUnseen,
+  reviewMessage,
   telLink,
   whatsappLink,
 } from './board.js'
@@ -89,6 +90,8 @@ export default function OrderDetail({ order, error, message, onUndo, onBack, onA
   }
 
   const whatsapp = whatsappLink(order)
+  const askForReview =
+    order.stage === 'delivered' && whatsappLink(order, reviewMessage(order, window.location.origin))
 
   return (
     <div className="ord-detail" role="dialog" aria-modal="true" aria-labelledby="ord-detail-title">
@@ -152,6 +155,13 @@ export default function OrderDetail({ order, error, message, onUndo, onBack, onA
               </a>
             )}
           </p>
+          {askForReview && (
+            <p>
+              <a className="btn btn--ghost btn--small" href={askForReview} target="_blank" rel="noopener noreferrer">
+                Ask for a review on WhatsApp
+              </a>
+            </p>
+          )}
           {order.contact_email && <p className="ord-detail__email">{order.contact_email}</p>}
           {order.account_deleted && <p className="admin__hint">The customer has since deleted their account.</p>}
         </section>

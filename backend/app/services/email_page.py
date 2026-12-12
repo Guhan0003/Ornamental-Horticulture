@@ -68,6 +68,22 @@ def lead_row(lead: str) -> str:
 """
 
 
+def button_row(href: str, label: str) -> str:
+    """The email's one button, as a table so Outlook draws it as one."""
+    return f"""<tr>
+<td class="sw-pad" style="padding:24px 28px 32px 28px;">
+<table role="presentation" cellpadding="0" cellspacing="0" border="0">
+<tr>
+<td class="sw-button" align="center" bgcolor="{LEAF}" style="background-color:{LEAF}; border-radius:999px; mso-padding-alt:14px 28px;">
+<a class="sw-button-text" href="{escape(href, quote=True)}" style="display:inline-block; padding:14px 28px; font-family:{SANS}; font-size:16px; line-height:20px; font-weight:600; color:{PAPER}; text-decoration:none; border-radius:999px;">{escape(label)}</a>
+</td>
+</tr>
+</table>
+</td>
+</tr>
+"""
+
+
 def page(*, heading: str, preheader: str, rows: str, site: str) -> str:
     """
     The page around an email's own rows: the shop's name above a card holding the

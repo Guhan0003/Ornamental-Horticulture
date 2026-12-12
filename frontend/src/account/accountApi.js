@@ -77,7 +77,9 @@ const isAuthPath = (path) => path.startsWith('/auth/')
 
 async function send(path, { method = 'GET', body, token, raw = false } = {}) {
   const headers = {}
-  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  // A file goes as a form, whose content type only the browser can write.
+  const form = body instanceof FormData
+  if (body !== undefined && !form) headers['Content-Type'] = 'application/json'
   if (token) headers.Authorization = `Bearer ${token}`
 
   let response
@@ -85,7 +87,7 @@ async function send(path, { method = 'GET', body, token, raw = false } = {}) {
     response = await fetch(`${ACCOUNT}${path}`, {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined || form ? body : JSON.stringify(body),
       // Only the sign-in routes need the refresh cookie, and only they get it.
       credentials: isAuthPath(path) ? 'include' : 'omit',
     })
@@ -101,8 +103,10 @@ async function send(path, { method = 'GET', body, token, raw = false } = {}) {
  * A request as the signed-in customer. A 401 means the access token has expired
  * (it lasts minutes): renew it once and try again. If renewing fails, the session
  * is over and the store says so.
+ *
+ * Exported for the parts of the site with customer routes of their own (reviews/).
  */
-async function authed(path, options = {}) {
+export async function authed(path, options = {}) {
   const token = getAccessToken()
   if (!token) {
     setSignedOut()

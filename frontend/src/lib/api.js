@@ -491,6 +491,30 @@ export const recordOrderRefund = (publicId, { amountMinor, reference, note = '' 
     auth: true,
   })
 
+/* ---------------- reviews ---------------- */
+
+/** Reviews, newest first: { items, next_cursor }. `status`: pending, published or hidden. */
+export function listReviews({ status, cursor } = {}) {
+  const query = new URLSearchParams()
+  if (status) query.set('status', status)
+  if (cursor) query.set('cursor', cursor)
+  return request(`/reviews?${query}`, { auth: true })
+}
+
+/** How many wait to be read, are published, and are hidden. */
+export const getReviewSummary = () => request('/reviews/summary', { auth: true })
+
+/**
+ * Publish a review or hide it (`to`: 'published' or 'hidden'). `revision` is the one
+ * on screen: if the customer has changed it since, nothing is done (409). Returns it.
+ */
+export const decideReview = (id, to, revision) =>
+  request(`/reviews/${encodeURIComponent(id)}/decision`, {
+    method: 'POST',
+    body: body({ to, revision }),
+    auth: true,
+  })
+
 /** Upload a photo; returns { url, placeholder, background, width, height, size_bytes }. */
 export function uploadImage(file) {
   const form = new FormData()

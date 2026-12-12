@@ -10,7 +10,8 @@ import { useNotice } from './signin/notice.js'
 
 /**
  * Everything accounts add to every public page: restoring the session on load,
- * the account button, the sign-in sheet, and the line that confirms a sign-in.
+ * the account button, the sign-in sheet, the line that confirms a sign-in, and
+ * asking a customer about plants that have just arrived.
  * Loaded lazily by App.jsx, and only when accounts are switched on.
  *
  * The sheet is a chunk of its own, fetched the first time it is asked for (or a
@@ -19,6 +20,8 @@ import { useNotice } from './signin/notice.js'
  */
 const loadSheet = () => import('./signin/SignInSheet.jsx')
 const SignInSheet = lazy(loadSheet)
+// "How is your Peace Lily?", for a customer with plants to rate.
+const ReviewNotice = lazy(() => import('../reviews/ReviewNotice.jsx'))
 
 // Once per page load, however many times React mounts this.
 let restoring = null
@@ -29,7 +32,7 @@ const restoreOnce = () => {
 
 export default function AccountShell() {
   const { pathname } = useLocation()
-  const { signIn } = useSession()
+  const { signIn, status } = useSession()
   const notice = useNotice()
   const buttonRef = useRef(null)
   const accountSlot = useAccountSlot(pathname)
@@ -65,6 +68,12 @@ export default function AccountShell() {
       {sheetWanted && (
         <Suspense fallback={null}>
           <SignInSheet returnFocusTo={buttonRef} />
+        </Suspense>
+      )}
+
+      {status === 'signed_in' && (
+        <Suspense fallback={null}>
+          <ReviewNotice />
         </Suspense>
       )}
 

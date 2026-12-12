@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import Leaf from '../../components/Leaf.jsx'
 import * as api from '../../lib/api.js'
 import { useAuth } from '../AuthContext.jsx'
+import { usePendingReviews } from '../reviews/usePendingReviews.js'
 
 // How often the bar checks for orders the shop hasn't opened yet. The Orders
 // page itself looks every 15 seconds and tells the bar straight away.
@@ -49,6 +50,7 @@ function useUnseenOrders(signOut) {
 export default function AdminLayout() {
   const { user, signOut } = useAuth()
   const unseen = useUnseenOrders(signOut)
+  const pending = usePendingReviews()
 
   return (
     <div className="admin">
@@ -68,6 +70,14 @@ export default function AdminLayout() {
             {unseen > 0 && (
               <span className="admin__count" aria-label={`${unseen} unseen`}>
                 {unseen}
+              </span>
+            )}
+          </NavLink>
+          <NavLink to="/admin/reviews">
+            Reviews
+            {pending > 0 && (
+              <span className="admin__count" aria-label={`${pending} waiting`}>
+                {pending}
               </span>
             )}
           </NavLink>

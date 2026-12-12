@@ -24,6 +24,15 @@ def admin_credentials(monkeypatch):
     monkeypatch.setattr(settings, "S3_PUBLIC_BASE_URL", "")
 
 
+@pytest.fixture(autouse=True)
+def private_media(tmp_path, monkeypatch):
+    """Customers' review photos and videos go to a folder of the test's own, never S3."""
+    folder = tmp_path / "media-private"
+    monkeypatch.setattr(settings, "REVIEW_S3_BUCKET", "")
+    monkeypatch.setattr(settings, "PRIVATE_MEDIA_ROOT", str(folder))
+    return folder
+
+
 def _foreign_keys_on(dbapi_connection, _record):
     # SQLite honours foreign keys, and so ON DELETE CASCADE, only when asked, per
     # connection. Postgres always does, so the tests should too.

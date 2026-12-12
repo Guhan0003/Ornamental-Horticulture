@@ -1,0 +1,221 @@
+/* The dashboard's Reviews screen. Beside admin.css, whose buttons, headings and
+   colours it uses. Phone first. */
+
+/* The same stars as the shop's pages (styles/reviews.css), in the dashboard's gold. */
+.admin .rv-stars {
+  display: inline-flex;
+  gap: 0.1rem;
+}
+
+.admin .rv-star {
+  width: 1.05rem;
+  height: 1.05rem;
+  fill: none;
+  stroke: var(--warn);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.admin .rv-star.is-full {
+  fill: var(--warn);
+}
+
+/* ---- which list ---- */
+
+.rva-lists {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.rva-lists__button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 44px;
+  padding: 0 1rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: none;
+  color: var(--ink-dim);
+  font: inherit;
+  font-size: 0.92rem;
+  cursor: pointer;
+}
+
+.rva-lists__button[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--ink);
+}
+
+.rva-lists__count {
+  min-width: 1.35rem;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: var(--panel-2);
+  font-size: 0.78rem;
+  line-height: 1.35rem;
+  text-align: center;
+}
+
+.rva-message {
+  margin: 0.9rem 0 0;
+  color: var(--accent);
+  font-size: 0.92rem;
+}
+
+.rva-message:empty {
+  margin: 0;
+}
+
+/* ---- the reviews ---- */
+
+.rva-cards {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.9rem;
+  margin-top: 1rem;
+}
+
+.rva-card {
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--panel);
+}
+
+.rva-card__head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.1rem 0.8rem;
+  align-items: center;
+}
+
+.rva-card__head h2 {
+  margin: 0 0 0.15rem;
+  font-size: 1rem;
+  font-weight: 500;
+}
+
+.rva-card__head time {
+  grid-column: 2;
+  color: var(--ink-dim);
+  font-size: 0.82rem;
+}
+
+.rva-card__body {
+  margin: 0.9rem 0 0;
+  line-height: 1.55;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.rva-media {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.9rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rva-media button {
+  position: relative;
+  display: block;
+  width: 5.25rem;
+  height: 5.25rem;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--panel-2);
+  cursor: pointer;
+}
+
+.rva-media img,
+.rva-media video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.rva-media__play {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(4, 12, 8, 0.35);
+  color: #fff;
+}
+
+.rva-card__who {
+  display: grid;
+  gap: 0.15rem;
+  margin: 0.9rem 0 0;
+  color: var(--ink-dim);
+  font-size: 0.86rem;
+}
+
+.rva-card__who strong {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.rva-card .form__error {
+  margin: 0.9rem 0 0;
+}
+
+.rva-card__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-top: 1rem;
+}
+
+.rva-card__buttons .btn {
+  min-height: 44px;
+  flex: 1 1 8rem;
+}
+
+@media (min-width: 40rem) {
+  .rva-card__buttons .btn {
+    flex: 0 1 8rem;
+  }
+}
+
+.rva-lists__button:focus-visible,
+.rva-media button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ---- one photo or the video, large ---- */
+
+.rvw {
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.rvw::backdrop {
+  background: rgba(4, 12, 8, 0.88);
+}
+
+.rvw__shown {
+  display: block;
+  max-width: min(94vw, 60rem);
+  max-height: 78svh;
+  margin: 0 auto;
+  border-radius: 0.75rem;
+}
+
+.rvw__bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-top: 0.9rem;
+}

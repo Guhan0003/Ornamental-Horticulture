@@ -91,6 +91,9 @@ class Order(Base):
         Index("ix_orders_status_placed_at", "status", "placed_at"),
         # The dashboard's "All" tab, newest first.
         Index("ix_orders_placed_at", "placed_at"),
+        # The orders just delivered, for asking how the plants are
+        # (services/reviews/reminders.py).
+        Index("ix_orders_delivered_at", "delivered_at"),
         # The total is exactly its parts, and an order is never for nothing.
         CheckConstraint(
             "total_minor = subtotal_minor + delivery_fee_minor", name="ck_orders_total_adds_up"
