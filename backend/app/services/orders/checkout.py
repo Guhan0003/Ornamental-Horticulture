@@ -1,5 +1,7 @@
 """
-The review page's preview, and placing an order from the customer's server cart.
+The review page's preview, and placing an order: from the customer's server
+cart, or ("Buy now", from a plant's page) one plant on its own, leaving the cart
+as it was.
 
 The server decides the price (ACCOUNTS_AND_ORDERS.md §1, rule 3): both read
 today's prices and stock from the variants, with the cart's own rules for what
@@ -13,7 +15,7 @@ Either all of it happens or none of it.
 
 import logging
 from datetime import datetime, timezone
-from typing import NoReturn
+from typing import NamedTuple, NoReturn
 
 from fastapi import HTTPException, status
 from sqlalchemy import delete, select
@@ -24,6 +26,7 @@ from app.core.config import settings
 from app.models.cart import Cart, CartItem
 from app.models.customer import Address, User
 from app.models.order import Order, OrderItem
+from app.models.plant import Plant
 from app.models.plant_variant import PlantVariant
 from app.services.accounts import addresses, profile
 from app.services.cart import DEFAULT_CURRENCY, line_problems
@@ -40,6 +43,7 @@ PHONE_REQUIRED = profile.PHONE_REQUIRED
 EMAIL_REQUIRED = profile.EMAIL_REQUIRED
 ADDRESS_REQUIRED = "address_required"
 NAME_REQUIRED = "name_required"
+PLANT_UNAVAILABLE = "plant_unavailable"
 
 # The payment modes a checkout can run in.
 BUILT_MODES = ("none", "simulated", "payu", "razorpay")
@@ -65,6 +69,51 @@ def _now() -> datetime:
 
 def _refuse(code: str, message: str, http: int = status.HTTP_409_CONFLICT, **extra) -> NoReturn:
     raise HTTPException(status_code=http, detail={"code": code, "message": message, **extra})
+
+
+# ---------------------------------------------------------------- what is being ordered
+
+
+class Line(NamedTuple):
+    """
+    One size of one plant to order, and how many: "Buy now"'s one plant. Shaped
+    like a cart line (CartItem), so everything below reads both the same way.
+    """
+
+    variant: PlantVariant
+    quantity: int
+
+
+def _buy_now_lines(db: Session, buy_now) -> list[Line]:
+    """
+    "Buy now": the plant at `buy_now.slug`, in the size `variant_id` (or its
+    default), `quantity` of it. 404 plant_unavailable when there is no such plant
+    or size any more.
+    """
+    query = (
+        select(PlantVariant)
+        .join(Plant, Plant.id == PlantVariant.plant_id)
+        .where(Plant.slug == buy_now.slug)
+        .options(joinedload(PlantVariant.plant, innerjoin=True))
+    )
+    if buy_now.variant_id is None:
+        query = query.where(PlantVariant.is_default.is_(True))
+    else:
+        query = query.where(PlantVariant.id == buy_now.variant_id)
+    variant = db.scalar(query)
+    if variant is None:
+        _refuse(
+            PLANT_UNAVAILABLE,
+            "This plant isn't on sale any more.",
+            http=status.HTTP_404_NOT_FOUND,
+        )
+    return [Line(variant, buy_now.quantity)]
+
+
+def _cant_order(buy_now) -> str:
+    if buy_now is not None:
+        return "This plant can't be ordered as it is."
+    return "Some plants in your cart can't be ordered as they are."
 
 
 # ---------------------------------------------------------------- the cart, read for ordering
@@ -159,7 +208,9 @@ def _address_for(db: Session, user: User, address_id: int | None) -> Address | N
     return live[0] if live else None
 
 
-def _build_preview(db: Session, user: User, items: list[CartItem], address: Address | None) -> dict:
+def _build_preview(
+    db: Session, user: User, items: list[CartItem] | list[Line], address: Address | None
+) -> dict:
     lines = [_preview_line(item) for item in items]
     blockers = []
     if not user.name.strip():
@@ -185,16 +236,18 @@ def _build_preview(db: Session, user: User, items: list[CartItem], address: Addr
     }
 
 
-def preview(db: Session, user: User, address_id: int | None = None) -> dict:
+def preview(db: Session, user: User, address_id: int | None = None, buy_now=None) -> dict:
     """
     What the review page shows: the lines at today's prices with anything wrong
     with them, the totals, how payment will work, and what still stands in the
-    way (`blockers`). `ready` is true when nothing does.
+    way (`blockers`). `ready` is true when nothing does. With `buy_now`, the one
+    plant it names instead of the cart.
     """
     ensure_checkout_on()
     cancelling.expire_stale(db)
     address = _address_for(db, user, address_id)
-    return _build_preview(db, user, _cart_lines(db, _cart(db, user)), address)
+    items = _buy_now_lines(db, buy_now) if buy_now else _cart_lines(db, _cart(db, user))
+    return _build_preview(db, user, items, address)
 
 
 # ---------------------------------------------------------------- placing
@@ -206,7 +259,9 @@ def find_repeat(db: Session, user: User, idempotency_key: str) -> Order | None:
     )
 
 
-def _problem_lines(db: Session, user: User, items: list[CartItem], address: Address) -> dict:
+def _problem_lines(
+    db: Session, user: User, items: list[CartItem] | list[Line], address: Address
+) -> dict:
     fresh = _build_preview(db, user, items, address)
     return {
         "lines": [line for line in fresh["lines"] if line["problem"]],
@@ -222,14 +277,17 @@ def place(
     expected_total_minor: int,
     idempotency_key: str,
     note: str = "",
+    buy_now=None,
 ) -> tuple[Order, bool]:
     """
-    Place an order from the customer's cart. Returns the order and whether it is
-    new: the same idempotency key again returns the order it made the first time.
+    Place an order from the customer's cart, or with `buy_now` the one plant it
+    names, leaving the cart as it was. Returns the order and whether it is new:
+    the same idempotency key again returns the order it made the first time.
 
     Refusals, in the order they are checked:
       409 phone_required / email_required / not_ready_to_order   the account isn't ready (profile.ensure_can_order)
       404 address not found                     not theirs, or deleted
+      404 plant_unavailable                     buy_now names a plant or size that has gone
       409 cart_empty
       409 cart_problems                         with the lines that can't be ordered as they are
       409 price_changed                         with the fresh preview, to confirm again
@@ -251,14 +309,19 @@ def place(
     profile.ensure_can_order(db, user)
     address = addresses.get_own(db, user, address_id)
 
-    cart = _cart(db, user, lock=True)
-    items = _cart_lines(db, cart)
+    if buy_now:
+        # The cart isn't read, locked or emptied: it stays as it was.
+        cart = None
+        items = _buy_now_lines(db, buy_now)
+    else:
+        cart = _cart(db, user, lock=True)
+        items = _cart_lines(db, cart)
     if not items:
         _refuse(CART_EMPTY, "Your cart is empty.")
     if any(line_problems(item.variant, item.quantity) for item in items):
         _refuse(
             CART_PROBLEMS,
-            "Some plants in your cart can't be ordered as they are.",
+            _cant_order(buy_now),
             **_problem_lines(db, user, items, address),
         )
 
@@ -332,10 +395,10 @@ def place(
             # Someone else's order took the last ones a moment ago.
             db.rollback()
             db.expire_all()
-            items = _cart_lines(db, _cart(db, user))
+            items = _buy_now_lines(db, buy_now) if buy_now else _cart_lines(db, _cart(db, user))
             _refuse(
                 CART_PROBLEMS,
-                "Some plants in your cart can't be ordered as they are.",
+                _cant_order(buy_now),
                 **_problem_lines(db, user, items, addresses.get_own(db, user, address_id)),
             )
         taken_sizes.add(variant.id)
@@ -386,8 +449,9 @@ def place(
         now=now,
     )
 
-    db.execute(delete(CartItem).where(CartItem.cart_id == cart.id))
-    cart.updated_at = now
+    if cart is not None:
+        db.execute(delete(CartItem).where(CartItem.cart_id == cart.id))
+        cart.updated_at = now
 
     try:
         db.commit()

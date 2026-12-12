@@ -44,15 +44,19 @@ def preview_checkout(db: DbSession, user: CurrentCustomer, data: CheckoutPreview
     The cart at today's prices with anything wrong with each line, the totals,
     how payment works (`payment_mode`), and `blockers`: what still stands in the
     way. `ready` is true when nothing does. `address_id` defaults to their
-    default address; another customer's is 404.
+    default address; another customer's is 404. `buy_now` previews one plant
+    instead of the cart (404 plant_unavailable when it has gone).
     """
-    return checkout.preview(db, user, data.address_id if data else None)
+    return checkout.preview(
+        db, user, data.address_id if data else None, data.buy_now if data else None
+    )
 
 
 @router.post("", response_model=OrderRead, status_code=status.HTTP_201_CREATED)
 def place_order(data: OrderCreate, response: Response, db: DbSession, user: CurrentCustomer):
     """
-    Place the order from their cart. 409s carry `{code, message}`:
+    Place the order from their cart, or with `buy_now` the one plant it names,
+    leaving the cart as it was. 409s carry `{code, message}`:
     phone_required / not_ready_to_order, cart_empty, cart_problems (with `lines`),
     price_changed (with the fresh `preview`). The same `idempotency_key` again
     returns the order it made, with 200.
@@ -64,6 +68,7 @@ def place_order(data: OrderCreate, response: Response, db: DbSession, user: Curr
         expected_total_minor=data.expected_total_minor,
         idempotency_key=data.idempotency_key,
         note=data.note,
+        buy_now=data.buy_now,
     )
     if not created:
         response.status_code = status.HTTP_200_OK

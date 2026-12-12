@@ -56,6 +56,15 @@ test('placing an order sends the total seen, the attempt key and the note', asyn
   assert.deepEqual(body(), { address_id: 4, expected_total_minor: 39900, idempotency_key: 'k-12345678', note: 'Gift' })
 })
 
+test('Buy now asks for its one plant, and the cart’s checkout is as before', async () => {
+  reply(json(200, { ready: true }), json(201, { public_id: 'abc' }))
+  const item = { slug: 'peace-lily', variant_id: null, quantity: 2 }
+  await api.checkoutPreview(4, item)
+  await api.placeOrder({ addressId: 4, expectedTotal: 79800, idempotencyKey: 'k-12345678', buyNow: item })
+  assert.deepEqual(body(0), { address_id: 4, buy_now: item })
+  assert.deepEqual(body(1), { address_id: 4, expected_total_minor: 79800, idempotency_key: 'k-12345678', note: '', buy_now: item })
+})
+
 test('a refusal keeps its code and the fields that come with it', async () => {
   const preview = { total_minor: 63800, lines: [] }
   reply(json(409, { detail: { code: 'price_changed', message: 'Prices have changed.', preview } }))

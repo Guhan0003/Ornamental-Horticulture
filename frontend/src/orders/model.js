@@ -224,6 +224,9 @@ export function placeRefusal(error) {
       return { kind: 'cart_problems', preview: detail.preview ?? null, message }
     case 'cart_empty':
       return { kind: 'cart_empty', message }
+    // Buy now's plant, gone from the shop meanwhile. A 404 too, but not the address's.
+    case 'plant_unavailable':
+      return { kind: 'error', message }
     case 'phone_required':
     case 'email_required':
       return { kind: 'contact', message }

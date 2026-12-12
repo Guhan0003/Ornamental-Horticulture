@@ -351,18 +351,32 @@ export const unsavePlant = (slug) => authed(`/wishlist/${encodeURIComponent(slug
 
 const order = (publicId) => `/orders/${encodeURIComponent(publicId)}`
 
-/** What the review page shows. `addressId` null: the customer's default address. */
-export const checkoutPreview = (addressId = null) =>
-  authed('/checkout/preview', { method: 'POST', body: { address_id: addressId } })
+/**
+ * What the review page shows. `addressId` null: the customer's default address.
+ * `buyNow` ({slug, variant_id, quantity}, from a plant's Buy now) previews that one
+ * plant instead of the cart.
+ */
+export const checkoutPreview = (addressId = null, buyNow = null) =>
+  authed('/checkout/preview', {
+    method: 'POST',
+    body: { address_id: addressId, ...(buyNow ? { buy_now: buyNow } : {}) },
+  })
 
 /**
- * Place the order from the cart. `idempotencyKey` is one per checkout attempt:
- * sent again (a retry after a dropped connection) it returns the same order.
+ * Place the order from the cart, or with `buyNow` the one plant it names (the cart
+ * is then left as it is). `idempotencyKey` is one per checkout attempt: sent again
+ * (a retry after a dropped connection) it returns the same order.
  */
-export const placeOrder = ({ addressId, expectedTotal, idempotencyKey, note = '' }) =>
+export const placeOrder = ({ addressId, expectedTotal, idempotencyKey, note = '', buyNow = null }) =>
   authed('/orders', {
     method: 'POST',
-    body: { address_id: addressId, expected_total_minor: expectedTotal, idempotency_key: idempotencyKey, note },
+    body: {
+      address_id: addressId,
+      expected_total_minor: expectedTotal,
+      idempotency_key: idempotencyKey,
+      note,
+      ...(buyNow ? { buy_now: buyNow } : {}),
+    },
   })
 
 /** `{items, next_cursor}`, newest first. Pass `next_cursor` back for more. */

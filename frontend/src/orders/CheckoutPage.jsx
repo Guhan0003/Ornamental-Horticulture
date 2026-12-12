@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   checkoutPreview,
   createAddress,
@@ -14,8 +14,11 @@ import { AccountPage, LoadError, Section, Skeleton } from '../account/pages/part
 import { usePageTitle } from '../account/pages/parts/hooks.js'
 import AddressForm from '../account/pages/addresses/AddressForm.jsx'
 import VerifyFlow from '../account/pages/overview/VerifyFlow.jsx'
+import { MAX_QTY, buyNowPath, readBuyNow, stepQuantity } from '../buy/model.js'
 import { cart } from '../cart/index.js'
+import { pagePath } from '../lib/paths.js'
 import { Lines, Totals } from './parts.jsx'
+import '../styles/buy.css'
 import {
   afterPlacing,
   attemptFingerprint,
@@ -46,10 +49,18 @@ const session = () => {
  * account page's own flow, an address is added with its own form. The review
  * reads the server's preview, never the phone's copy of the cart, so the total
  * shown is the total charged.
+ *
+ * /checkout?buy=<plant>&size=<id>&qty=<n> is a plant's "Buy now": the same page
+ * for that one plant, with how many to choose here; the cart is left as it is.
  */
 export default function CheckoutPage() {
   usePageTitle('Checkout')
   const navigate = useNavigate()
+  const [search] = useSearchParams()
+  // Buy now's plant, or null for the cart. Read through a ref by the requests,
+  // so choosing how many asks for a new preview without reloading the page.
+  const [buyNow, setBuyNow] = useState(() => readBuyNow(search))
+  const buyNowRef = useRef(buyNow)
 
   const [load, setLoad] = useState({ status: 'loading', error: null })
   const [profile, setProfile] = useState(null)
@@ -66,7 +77,7 @@ export default function CheckoutPage() {
 
   /** Read the preview again, for this address (null: the default). */
   const refreshPreview = useCallback(async (wanted) => {
-    const fresh = await checkoutPreview(wanted ?? null)
+    const fresh = await checkoutPreview(wanted ?? null, buyNowRef.current)
     setPreview(fresh)
     setAddressId(fresh.address_id)
     return fresh
@@ -101,8 +112,10 @@ export default function CheckoutPage() {
   }, [loadAll])
 
   // A change made in the cart sheet while here (a plant taken out) changes the
-  // review: read it again once the server has it.
+  // review: read it again once the server has it. Not Buy now's: the cart isn't in it.
+  const buying = buyNow !== null
   useEffect(() => {
+    if (buying) return undefined
     let last = null
     return cart.subscribe(() => {
       const { status, ops, server } = cart.getState()
@@ -110,13 +123,13 @@ export default function CheckoutPage() {
       if (last !== null && last !== server) refreshPreview(addressId).catch(() => {})
       last = server
     })
-  }, [addressId, refreshPreview])
+  }, [addressId, refreshPreview, buying])
 
   useEffect(() => {
     if (alert) alertRef.current?.focus()
   }, [alert])
 
-  const back = { to: '/', label: 'Back to the plants' }
+  const back = buyNow ? { to: pagePath(buyNow.slug), label: 'Back to the plant' } : { to: '/', label: 'Back to the plants' }
 
   if (load.status !== 'ready') {
     return (
@@ -168,6 +181,22 @@ export default function CheckoutPage() {
     await chooseAddress(made.id)
   }
 
+  /** How many of Buy now's plant: kept in the address, so a reload keeps it too. */
+  async function changeQuantity(by) {
+    const next = { ...buyNow, quantity: stepQuantity(buyNow.quantity, by) }
+    if (next.quantity === buyNow.quantity) return
+    buyNowRef.current = next
+    setBuyNow(next)
+    window.history.replaceState(window.history.state, '', buyNowPath(next))
+    setAlert(null)
+    setPriceChange(null)
+    try {
+      await refreshPreview(addressId)
+    } catch (error) {
+      setAlert(error.message)
+    }
+  }
+
   async function place() {
     if (!ready) return
     setPlacing(true)
@@ -179,10 +208,11 @@ export default function CheckoutPage() {
         expectedTotal: preview.total_minor,
         idempotencyKey: key,
         note: note.trim(),
+        buyNow,
       })
       forgetAttempt(session())
-      // The server emptied the cart; show it.
-      cart.refresh().catch(() => {})
+      // The server emptied the cart; show it. (Buy now leaves it as it was.)
+      if (!buyNow) cart.refresh().catch(() => {})
       const to = afterPlacing(order)
       navigate(to, {
         replace: true,
@@ -348,15 +378,20 @@ export default function CheckoutPage() {
           <h2 id="checkout-review-title" className="acct-section__title">
             Your order
           </h2>
-          <button type="button" className="acct-link-button" onClick={() => cart.open()}>
-            Edit cart
-          </button>
+          {!buyNow && (
+            <button type="button" className="acct-link-button" onClick={() => cart.open()}>
+              Edit cart
+            </button>
+          )}
         </div>
         {preview.lines.length === 0 ? (
           <p className="acct-hint">Your cart is empty. Add some plants, then come back here.</p>
         ) : (
           <>
             <Lines lines={preview.lines} currency={preview.currency} />
+            {buyNow && (
+              <Quantity value={buyNow.quantity} onStep={changeQuantity} disabled={placing} />
+            )}
             <Totals
               subtotal={preview.subtotal_minor}
               delivery={preview.delivery_fee_minor}
@@ -383,7 +418,7 @@ export default function CheckoutPage() {
             )}
           </div>
         )}
-        <BlockersLine blockers={preview.blockers} chosen={chosen} />
+        <BlockersLine blockers={preview.blockers} chosen={chosen} buying={Boolean(buyNow)} />
         <button type="button" className="acct-button acct-button--primary ord-place__button" disabled={!ready} onClick={place}>
           {placing
             ? 'Placing your order…'
@@ -409,11 +444,33 @@ const BLOCKER_WORDS = {
 }
 
 /** What is left to do, in one line, while "Place order" waits. */
-function BlockersLine({ blockers, chosen }) {
-  const left = blockers.map((blocker) => BLOCKER_WORDS[blocker]).filter(Boolean)
+function BlockersLine({ blockers, chosen, buying }) {
+  const words = buying ? { ...BLOCKER_WORDS, cart_problems: 'choose fewer, or another plant' } : BLOCKER_WORDS
+  const left = blockers.map((blocker) => words[blocker]).filter(Boolean)
   if (!chosen && !blockers.includes('address_required')) left.push(BLOCKER_WORDS.address_required)
   if (!left.length) return null
   return <p className="acct-hint ord-place__left">To place your order, {left.join(', then ')}.</p>
+}
+
+/** How many of Buy now's plant, one more or one fewer at a time. */
+function Quantity({ value, onStep, disabled }) {
+  const id = useId()
+  return (
+    <div className="buy-qty" role="group" aria-labelledby={id}>
+      <span id={id} className="buy-qty__label">
+        How many
+      </span>
+      <span className="buy-qty__stepper">
+        <button type="button" aria-label="One fewer" onClick={() => onStep(-1)} disabled={disabled || value <= 1}>
+          −
+        </button>
+        <output aria-live="polite">{value}</output>
+        <button type="button" aria-label="One more" onClick={() => onStep(1)} disabled={disabled || value >= MAX_QTY}>
+          +
+        </button>
+      </span>
+    </div>
+  )
 }
 
 function NameForm({ onSaved }) {

@@ -9,6 +9,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.cart import ProblemCode
+from app.services.cart import MAX_QTY
 from app.schemas.common import Text
 
 OrderStatus = Literal[
@@ -29,11 +30,24 @@ Blocker = Literal["name_required", "phone_required", "email_required", "address_
 # ---------------------------------------------------------------- checkout
 
 
+class BuyNow(BaseModel):
+    """"Buy now" on a plant's page: this one plant, instead of the cart."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    slug: str = Field(min_length=1, max_length=160)
+    # The size chosen; the plant's default size when left out.
+    variant_id: int | None = None
+    quantity: int = Field(default=1, ge=1, le=MAX_QTY)
+
+
 class CheckoutPreviewRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     # Their default address when left out.
     address_id: int | None = None
+    # One plant from its page, instead of the cart.
+    buy_now: BuyNow | None = None
 
 
 class PreviewProblem(BaseModel):
@@ -83,6 +97,8 @@ class OrderCreate(BaseModel):
     # One per checkout attempt (a UUID). Sent again, the same order comes back.
     idempotency_key: str = Field(min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
     note: Text(500) = ""
+    # One plant from its page, instead of the cart, which is then left as it was.
+    buy_now: BuyNow | None = None
 
 
 # ---------------------------------------------------------------- an order

@@ -45,7 +45,7 @@ export function CardAdd({ plant }) {
 }
 
 /**
- * The wider button under "Order on WhatsApp" on a plant's own page, for the
+ * The wider button under "Buy" on a plant's own page, for the
  * size chosen (`size`, null for the default).
  *
  * Once that size is in the cart this opens the cart rather than taking it out:

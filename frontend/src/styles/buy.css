@@ -1,0 +1,271 @@
+/* The plant page's Buy button and the sheet it opens (buy/). On top of the
+   page's own .pl-cta, in plant.css. Phone first. */
+
+/* The shop's own colour: WhatsApp's green is kept for the WhatsApp choice. Two
+   classes, so it wins over .pl-cta whichever stylesheet the page loads last. */
+.pl-cta.pl-cta--buy {
+  width: 100%;
+  border: 0;
+  background: var(--pl-forest);
+  color: #f5f2e9;
+  font: inherit;
+  font-weight: 600;
+  font-size: 1.05rem;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .pl-cta.pl-cta--buy:hover {
+    background: var(--pl-forest-2);
+  }
+}
+
+/* In the bar along the bottom, which is the forest colour itself. */
+.pl-cta.pl-cta--bar.pl-cta--buy {
+  width: auto;
+  min-width: 7.5rem;
+  background: var(--pl-mint);
+  color: var(--pl-forest);
+  font-size: 0.95rem;
+}
+
+@media (hover: hover) {
+  .pl-cta.pl-cta--bar.pl-cta--buy:hover {
+    background: var(--pl-mint-soft);
+  }
+}
+
+/* ---------------- the sheet ---------------- */
+
+.buy-sheet {
+  --buy-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: min(100%, 28rem);
+  height: fit-content;
+  max-height: 92svh;
+  margin: auto auto 0;
+  padding: 1.25rem 1.25rem calc(1.5rem + env(safe-area-inset-bottom));
+  overflow-y: auto;
+  border: 0;
+  border-radius: 1.5rem 1.5rem 0 0;
+  background: var(--pl-paper, #fffdf8);
+  color: var(--pl-forest, #0c1f14);
+  box-shadow: 0 -12px 40px rgba(12, 31, 20, 0.28);
+  animation: buy-in 0.34s var(--buy-ease) both;
+}
+
+.buy-sheet.is-closing {
+  animation: buy-out 0.24s ease both;
+}
+
+.buy-sheet::backdrop {
+  background: rgba(12, 31, 20, 0.45);
+  animation: buy-fade 0.25s ease both;
+}
+
+@media (min-width: 40rem) {
+  .buy-sheet {
+    margin: auto;
+    border-radius: 1.5rem;
+  }
+}
+
+@keyframes buy-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes buy-out {
+  to {
+    transform: translateY(100%);
+    opacity: 0;
+  }
+}
+
+@keyframes buy-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .buy-sheet,
+  .buy-sheet.is-closing,
+  .buy-sheet::backdrop {
+    animation: none;
+  }
+}
+
+.buy-sheet__plant {
+  display: grid;
+  grid-template-columns: 3.75rem minmax(0, 1fr) auto;
+  gap: 0.9rem;
+  align-items: center;
+  padding-bottom: 1.1rem;
+  border-bottom: 1px solid var(--pl-line);
+}
+
+.buy-sheet__plant img {
+  width: 3.75rem;
+  height: 3.75rem;
+  border-radius: 14px;
+  object-fit: cover;
+}
+
+.buy-sheet__plant h2 {
+  margin: 0;
+  font-family: 'Fraunces', Georgia, serif;
+  font-weight: 500;
+  font-size: 1.25rem;
+  line-height: 1.2;
+}
+
+.buy-sheet__plant p {
+  margin: 0.2rem 0 0;
+  color: var(--pl-muted);
+  font-size: 0.9rem;
+}
+
+.buy-sheet__plant strong {
+  color: var(--pl-forest);
+  font-size: 1rem;
+}
+
+.buy-sheet__close {
+  align-self: start;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin: -0.5rem -0.5rem 0 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--pl-muted);
+  font-size: 1.5rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.buy-sheet__way {
+  margin-top: 1.25rem;
+}
+
+.buy-sheet__now {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 3.1rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--pl-forest);
+  color: #f5f2e9;
+  font: inherit;
+  font-weight: 600;
+  font-size: 1.05rem;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (hover: hover) {
+  .buy-sheet__now:hover {
+    background: var(--pl-forest-2);
+  }
+}
+
+.buy-sheet__whatsapp {
+  margin-top: 0;
+}
+
+.buy-sheet__hint {
+  margin: 0.55rem 0 0;
+  color: var(--pl-muted);
+  font-size: 0.85rem;
+  line-height: 1.45;
+  text-align: center;
+}
+
+.buy-sheet__or {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 1.1rem 0 0;
+  color: var(--pl-muted);
+  font-size: 0.82rem;
+}
+
+.buy-sheet__or::before,
+.buy-sheet__or::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--pl-line);
+}
+
+.buy-sheet__waiting {
+  height: 3.1rem;
+  margin-top: 1.25rem;
+  border-radius: 999px;
+  background: var(--pl-line);
+}
+
+.buy-sheet__now:focus-visible,
+.buy-sheet__close:focus-visible,
+.pl-cta--buy:focus-visible {
+  outline: 2px solid var(--pl-leaf);
+  outline-offset: 3px;
+}
+
+/* ---------------- checkout, for one plant ---------------- */
+
+.buy-qty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: 0.25rem;
+  padding: 0.5rem 0 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
+.buy-qty__label {
+  font-weight: 500;
+}
+
+.buy-qty__stepper {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
+
+.buy-qty__stepper button {
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 1.25rem;
+  cursor: pointer;
+}
+
+.buy-qty__stepper button:disabled {
+  color: var(--ink-dim);
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.buy-qty__stepper output {
+  min-width: 1.75rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.buy-qty__stepper button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: 999px;
+}

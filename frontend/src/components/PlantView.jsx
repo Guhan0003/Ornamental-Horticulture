@@ -1,14 +1,15 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Glyph } from './ContactButton.jsx'
 import DeliveryCheck from './DeliveryCheck.jsx'
 import Gallery from './Gallery.jsx'
 import Icon from './Icon.jsx'
 import Leaf from './Leaf.jsx'
+import BuyButton from '../buy/BuyButton.jsx'
 import { PlantAdd } from '../cart/CartButtons.jsx'
 import SaveButton from '../cart/SaveButton.jsx'
+import { variantOf } from '../cart/lines.js'
 import { inSize, useSizes } from '../cart/useSizes.js'
-import { imageSrc, prefetchPlant, recordTap, recordView } from '../lib/api.js'
+import { imageSrc, prefetchPlant, recordView } from '../lib/api.js'
 import {
   availabilityLabel,
   buyAction,
@@ -170,29 +171,8 @@ export default function PlantView({ plant }) {
         {plant.related?.length > 0 && <AlsoLike plants={plant.related} />}
       </main>
 
-      <BuyBar plant={shown} shown={pastBuy} pincode={pincode} />
+      <BuyBar plant={shown} variantId={variantOf(sizes.size)} shown={pastBuy} pincode={pincode} />
     </div>
-  )
-}
-
-/** The link to the shop's WhatsApp, already naming the plant, its price and where it is going. */
-function OrderLink({ plant, className, pincode }) {
-  const action = buyAction(plant, `${window.location.origin}${pagePath(plant.slug)}`, pincode)
-  if (!action) return null
-
-  return (
-    <a
-      className={className}
-      href={action.href}
-      target="_blank"
-      rel="noreferrer"
-      // Whatever the button says (order, check, ask the price), pressing it is a
-      // customer reaching out about this plant, and the dashboard counts that.
-      onClick={() => recordTap(plant.slug)}
-    >
-      <Glyph name="whatsapp" className="pl-cta__icon" />
-      {action.label}
-    </a>
   )
 }
 
@@ -238,9 +218,11 @@ function BuyPanel({ plant, shown, sizes, panelRef, pincode, onPincode }) {
       {/* A date for something that cannot be bought would only mislead. */}
       {!sold && <DeliveryCheck pincode={pincode} onCheck={onPincode} />}
 
-      <OrderLink plant={shown} className="pl-cta" pincode={pincode} />
+      {/* Buy: now, here, or on WhatsApp. A plant that can't be bought keeps its
+          own WhatsApp question ("Ask for the price", ...). */}
+      <BuyButton plant={shown} variantId={variantOf(sizes.size)} pincode={pincode} />
       {/* For someone who wants this and something else: collect them in the cart and
-          send one message. The ♡ keeps it for later, sold out or not. */}
+          order them together. The ♡ keeps it for later, sold out or not. */}
       <div className="pl-actions">
         <PlantAdd plant={plant} size={sizes.size} />
         <SaveButton plant={plant} />
@@ -254,7 +236,7 @@ function BuyPanel({ plant, shown, sizes, panelRef, pincode, onPincode }) {
  * floats to the right of the contact button instead of covering it, so the
  * page never has two things competing for the bottom-left corner.
  */
-function BuyBar({ plant, shown, pincode }) {
+function BuyBar({ plant, variantId, shown, pincode }) {
   if (!buyAction(plant)) return null
   const price = plant.price_minor
 
@@ -263,7 +245,7 @@ function BuyBar({ plant, shown, pincode }) {
       <span className="pl-buybar__price">
         {price == null ? 'Ask for price' : formatPrice(price, plant.currency)}
       </span>
-      <OrderLink plant={plant} className="pl-cta pl-cta--bar" pincode={pincode} />
+      <BuyButton plant={plant} variantId={variantId} pincode={pincode} bar />
     </div>
   )
 }

@@ -278,3 +278,9 @@ test('after PayU, the page keeps looking only while a payment may still land', (
   assert.equal(waitingForPayment({ status: 'cancelled', payment_status: 'pending' }), false)
   assert.match(returnNotice({ status: 'placed', payment_status: 'paid', number: 'SW-1' }), /Payment received/)
 })
+
+test('Buy now’s plant gone from the shop is said, and is not a lost address', () => {
+  const gone = refusal('plant_unavailable')
+  gone.status = 404
+  assert.deepEqual(placeRefusal(gone), { kind: 'error', message: 'No.' })
+})
